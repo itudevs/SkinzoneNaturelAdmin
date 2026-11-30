@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import Card from "@mui/material/Card";
 import FormControl from "@mui/material/FormControl";
@@ -19,37 +19,40 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
+import { api } from "layouts/authentication/apiClient";
+import { getAuthToken } from "layouts/authentication/authService";
+import { createClient, getClientDisplayName, getClients } from "layouts/clients/clientApi";
+import ClientConsultationForm from "layouts/clients/ClientConsultationForm";
+import { markClientConsultationSynced, saveClientConsultation } from "layouts/clients/clientStore";
 
-const treatments = [
-  { id: "TREAT-001", name: "Deep Cleansing Facial", price: 650 },
-  { id: "TREAT-002", name: "Body Sculpting", price: 850 },
-  { id: "TREAT-003", name: "Skin Renewal Peel", price: 750 },
-];
-
-const products = [
-  { id: "PROD-001", name: "GENOP Cleanser", price: 280 },
-  { id: "PROD-002", name: "Lamelle Moisturiser", price: 650 },
-  { id: "PROD-003", name: "Fargon Sunscreen", price: 450 },
-  { id: "PROD-004", name: "Evolution Serum", price: 520 },
-];
-
-const initialClients = [
-  { id: 1, name: "John Michael", contactNumber: "071 123 4567" },
-  { id: 2, name: "Alexa Liras", contactNumber: "072 987 6543" },
-];
+const SALES_STORAGE_KEY = "skinzone-sales";
+const TREATMENT_LIST_ENDPOINT = "/sale/treatments";
+const PRODUCT_LIST_ENDPOINT = "/sale/products";
+const SAVE_SALE_ENDPOINT = "/sale/save/sale";
+const SAVE_FORM_ENDPOINT = "/sale/save/form";
 
 function Sales() {
-  const [clients, setClients] = useState(initialClients);
+  const [treatments, setTreatments] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [clients, setClients] = useState([]);
+  const [isLoadingClients, setIsLoadingClients] = useState(true);
+  const [isSavingSale, setIsSavingSale] = useState(false);
+  const [consultationClient, setConsultationClient] = useState(null);
   const [sales, setSales] = useState([]);
+  const [isSalesLoaded, setIsSalesLoaded] = useState(false);
   const [saleForm, setSaleForm] = useState({
     clientId: "",
-    paymentMethod: "",
-    visitType: "",
     treatmentIds: [],
     productIds: [],
     quantity: 1,
   });
-  const [newClient, setNewClient] = useState({ name: "", contactNumber: "" });
+  const [newClient, setNewClient] = useState({
+    name: "",
+    surname: "",
+    phone: "",
+    email: "",
+    address: "",
+  });
   const [showAddClient, setShowAddClient] = useState(false);
   const [message, setMessage] = useState(null);
   const [report, setReport] = useState(null);
@@ -59,44 +62,217 @@ function Sales() {
   const [treatmentSearch, setTreatmentSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
 
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadClientList = async () => {
+      try {
+        const clientList = await getClients();
+        if (isMounted) {
+          setClients(clientList);
+        }
+      } catch (error) {
+        if (isMounted) {
+          setMessage({
+            color: "error",
+            text: error instanceof Error ? error.message : "Could not load clients.",
+          });
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingClients(false);
+        }
+      }
+    };
+
+    loadClientList();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadData = async () => {
+      try {
+        const storedSales = localStorage.getItem(SALES_STORAGE_KEY);
+        const savedSales = storedSales ? JSON.parse(storedSales) : [];
+
+        if (!Array.isArray(savedSales)) {
+          throw new Error("Saved sales data is not in the expected format.");
+        }
+
+        if (isMounted) {
+          setSales(savedSales);
+          setIsSalesLoaded(true);
+        }
+
+        const token = await getAuthToken();
+        const [treatmentList, productList] = await Promise.all([
+          api.get(TREATMENT_LIST_ENDPOINT, token),
+          api.get(PRODUCT_LIST_ENDPOINT, token),
+        ]);
+        const availableTreatments =
+          treatmentList === null || treatmentList === undefined ? [] : treatmentList;
+        const availableProducts =
+          productList === null || productList === undefined ? [] : productList;
+
+        if (!Array.isArray(availableTreatments) || !Array.isArray(availableProducts)) {
+          throw new Error("The product and treatment responses must be lists.");
+        }
+
+        if (isMounted) {
+          setTreatments(availableTreatments);
+          setProducts(availableProducts);
+        }
+      } catch (error) {
+        if (isMounted) {
+          setMessage({
+            color: "error",
+            text: error instanceof Error ? error.message : "Could not load sales data.",
+          });
+        }
+      }
+    };
+
+    loadData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSalesLoaded) {
+      return;
+    }
+
+    try {
+      localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(sales));
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not save sales data.",
+      });
+    }
+  }, [isSalesLoaded, sales]);
+
   const selectedTreatments = treatments.filter((item) => saleForm.treatmentIds.includes(item.id));
   const selectedProducts = products.filter((item) => saleForm.productIds.includes(item.id));
   const selectedItems = [...selectedTreatments, ...selectedProducts];
-  const total = selectedItems.reduce(
-    (sum, item) => sum + item.price * Number(saleForm.quantity || 0),
-    0
-  );
+  const productQuantity = Number(saleForm.quantity || 0);
+  const total =
+    selectedTreatments.reduce((sum, item) => sum + Number(item.price), 0) +
+    selectedProducts.reduce((sum, item) => sum + Number(item.price) * productQuantity, 0);
 
   const updateSaleForm = (field) => (event) =>
     setSaleForm((current) => ({ ...current, [field]: event.target.value }));
 
-  const addClient = () => {
-    if (!newClient.name.trim() || !newClient.contactNumber.trim()) {
-      setMessage({ color: "error", text: "Enter the new client's name and contact number." });
+  const selectedClient = clients.find((client) => client.id === Number(saleForm.clientId));
+
+  const saveConsultation = (answers) => {
+    const now = new Date();
+    const formDto = {
+      date: answers.consultationDate,
+      todayTreatmentGoal: answers.treatmentGoal,
+      answers,
+      time: now.toTimeString().slice(0, 5),
+      client: {
+        name: consultationClient.name,
+        surname: consultationClient.surname,
+        phone: consultationClient.phone,
+        email: consultationClient.email,
+        address: consultationClient.address,
+      },
+    };
+
+    try {
+      const updatedClients = saveClientConsultation(clients, consultationClient.id, {
+        ...answers,
+        pendingFormDto: formDto,
+      });
+      const updatedClient = updatedClients.find((client) => client.id === consultationClient.id);
+      setClients(updatedClients);
+      setConsultationClient(updatedClient);
+      setMessage({
+        color: "success",
+        text: "Consultation saved locally. It will be sent when you save this client's sale.",
+      });
+      return true;
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not save the consultation form.",
+      });
+      return false;
+    }
+  };
+
+  const addClient = async () => {
+    if (!newClient.name.trim() || !newClient.surname.trim() || !newClient.phone.trim()) {
+      setMessage({
+        color: "error",
+        text: "Enter the new client's name, surname, and phone number.",
+      });
       return;
     }
 
-    const client = {
-      id: Date.now(),
+    const clientDto = {
       name: newClient.name.trim(),
-      contactNumber: newClient.contactNumber.trim(),
+      surname: newClient.surname.trim(),
+      phone: newClient.phone.trim(),
+      email: newClient.email.trim(),
+      address: newClient.address.trim(),
     };
-    setClients((current) => [...current, client]);
-    setSaleForm((current) => ({ ...current, clientId: client.id }));
-    setNewClient({ name: "", contactNumber: "" });
+
+    try {
+      await createClient(clientDto);
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not add the client.",
+      });
+      return;
+    }
+
+    setNewClient({ name: "", surname: "", phone: "", email: "", address: "" });
     setShowAddClient(false);
-    setMessage({ color: "success", text: "Client added successfully." });
+    try {
+      const refreshedClients = await getClients();
+      setClients(refreshedClients);
+      const createdClient = refreshedClients.find(
+        (client) =>
+          client.name.toLowerCase() === clientDto.name.toLowerCase() &&
+          client.surname.toLowerCase() === clientDto.surname.toLowerCase() &&
+          client.phone === clientDto.phone
+      );
+      if (createdClient) {
+        setSaleForm((current) => ({ ...current, clientId: createdClient.id }));
+      }
+      setMessage({
+        color: createdClient ? "success" : "warning",
+        text: createdClient
+          ? "Client added and selected."
+          : "Client added, but could not find it in the refreshed list.",
+      });
+    } catch (error) {
+      setMessage({
+        color: "warning",
+        text: `Client added, but the client list could not be refreshed: ${
+          error instanceof Error ? error.message : "Unknown error."
+        }`,
+      });
+    }
   };
 
-  const saveSale = (event) => {
+  const saveSale = async (event) => {
     event.preventDefault();
 
     if (
       !saleForm.clientId ||
-      !saleForm.paymentMethod ||
-      !saleForm.visitType ||
       !selectedItems.length ||
-      Number(saleForm.quantity) <= 0
+      (saleForm.productIds.length > 0 && productQuantity <= 0)
     ) {
       setMessage({ color: "error", text: "Complete all sale details before saving." });
       return;
@@ -109,35 +285,94 @@ function Sales() {
     }
 
     const transactionDate = new Date().toISOString();
-    setSales((current) => [
-      ...current,
-      {
-        saleId: Date.now(),
-        clientId: client.id,
-        clientName: client.name,
-        paymentMethod: saleForm.paymentMethod,
-        visitType: saleForm.visitType,
-        items: selectedItems.map((item) => ({
+    const sale = {
+      saleId: Date.now(),
+      clientId: client.id,
+      clientName: client.name,
+      items: [
+        ...selectedTreatments.map((item) => ({
           itemId: item.id,
           name: item.name,
-          type: treatments.includes(item) ? "Treatment" : "Product",
-          amount: item.price * Number(saleForm.quantity),
+          type: "Treatment",
+          amount: Number(item.price),
         })),
-        itemName: selectedItems.map((item) => item.name).join(", "),
-        quantity: Number(saleForm.quantity),
-        total,
-        transactionDate,
-      },
-    ]);
-    setSaleForm({
-      clientId: "",
-      paymentMethod: "",
-      visitType: "",
-      treatmentIds: [],
-      productIds: [],
-      quantity: 1,
-    });
-    setMessage({ color: "success", text: "Sale saved successfully." });
+        ...selectedProducts.map((item) => ({
+          itemId: item.id,
+          name: item.name,
+          type: "Product",
+          amount: Number(item.price) * productQuantity,
+        })),
+      ],
+      itemName: selectedItems.map((item) => item.name).join(", "),
+      quantity: productQuantity,
+      total,
+      transactionDate,
+    };
+
+    setIsSavingSale(true);
+    try {
+      const token = await getAuthToken();
+      await api.post(
+        SAVE_SALE_ENDPOINT,
+        {
+          saleTotal: total,
+          products: saleForm.productIds,
+          treatments: saleForm.treatmentIds,
+          productQuantity: saleForm.productIds.length ? productQuantity : 0,
+          client: {
+            name: client.name,
+            surname: client.surname,
+            phone: client.phone,
+            email: client.email,
+            address: client.address,
+          },
+        },
+        token
+      );
+      setSales((current) => [...current, sale]);
+      setSaleForm({
+        clientId: "",
+        treatmentIds: [],
+        productIds: [],
+        quantity: 1,
+      });
+
+      const pendingForms = (client.consultationForms || []).filter((form) => form.pendingFormDto);
+      let updatedClients = clients;
+      try {
+        for (const form of pendingForms) {
+          await api.post(SAVE_FORM_ENDPOINT, form.pendingFormDto, token);
+          updatedClients = markClientConsultationSynced(updatedClients, client.id, form.id);
+        }
+
+        if (updatedClients !== clients) {
+          setClients(updatedClients);
+        }
+        setMessage({
+          color: "success",
+          text: pendingForms.length
+            ? "Sale and consultation form saved successfully."
+            : "Sale saved successfully.",
+        });
+      } catch (error) {
+        if (updatedClients !== clients) {
+          setClients(updatedClients);
+        }
+        setMessage({
+          color: "warning",
+          text: `Sale saved, but consultation form sync did not finish. The form remains saved locally and may be sent again: ${
+            error instanceof Error ? error.message : "Unknown error."
+          }`,
+        });
+      }
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not save the sale.",
+      });
+    } finally {
+      setIsSavingSale(false);
+    }
   };
 
   const generateReport = () => {
@@ -216,14 +451,33 @@ function Sales() {
                         onChange={updateSaleForm("clientId")}
                         sx={{ minHeight: 56 }}
                       >
+                        {isLoadingClients && <MenuItem disabled>Loading clients...</MenuItem>}
+                        {!isLoadingClients && clients.length === 0 && (
+                          <MenuItem disabled>No clients found</MenuItem>
+                        )}
                         {clients.map((client) => (
                           <MenuItem value={client.id} key={client.id}>
-                            {client.name}
+                            {getClientDisplayName(client)}
                           </MenuItem>
                         ))}
                       </Select>
                     </FormControl>
                   </MDBox>
+                  {selectedClient && (
+                    <MDBox mb={1}>
+                      <MDButton
+                        type="button"
+                        variant="text"
+                        color="primary"
+                        onClick={() => {
+                          setMessage(null);
+                          setConsultationClient(selectedClient);
+                        }}
+                      >
+                        New consultation form
+                      </MDButton>
+                    </MDBox>
+                  )}
                   <MDButton
                     type="button"
                     variant="text"
@@ -244,14 +498,42 @@ function Sales() {
                           fullWidth
                         />
                       </MDBox>
+                      <MDBox mb={2}>
+                        <MDInput
+                          label="Client surname"
+                          value={newClient.surname}
+                          onChange={(event) =>
+                            setNewClient((current) => ({ ...current, surname: event.target.value }))
+                          }
+                          fullWidth
+                        />
+                      </MDBox>
+                      <MDBox mb={2}>
+                        <MDInput
+                          label="Phone number"
+                          value={newClient.phone}
+                          onChange={(event) =>
+                            setNewClient((current) => ({ ...current, phone: event.target.value }))
+                          }
+                          fullWidth
+                        />
+                      </MDBox>
+                      <MDBox mb={2}>
+                        <MDInput
+                          type="email"
+                          label="Email"
+                          value={newClient.email}
+                          onChange={(event) =>
+                            setNewClient((current) => ({ ...current, email: event.target.value }))
+                          }
+                          fullWidth
+                        />
+                      </MDBox>
                       <MDInput
-                        label="Contact number"
-                        value={newClient.contactNumber}
+                        label="Address"
+                        value={newClient.address}
                         onChange={(event) =>
-                          setNewClient((current) => ({
-                            ...current,
-                            contactNumber: event.target.value,
-                          }))
+                          setNewClient((current) => ({ ...current, address: event.target.value }))
                         }
                         fullWidth
                       />
@@ -267,34 +549,6 @@ function Sales() {
                       </MDBox>
                     </MDBox>
                   )}
-                  <MDBox mb={2}>
-                    <FormControl fullWidth>
-                      <InputLabel shrink>Visit type</InputLabel>
-                      <Select
-                        value={saleForm.visitType}
-                        label="Visit type"
-                        onChange={updateSaleForm("visitType")}
-                        sx={{ minHeight: 56 }}
-                      >
-                        <MenuItem value="Booking">Booking</MenuItem>
-                        <MenuItem value="Consultation">Consultation</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </MDBox>
-                  <MDBox mb={2}>
-                    <FormControl fullWidth>
-                      <InputLabel shrink>Payment method</InputLabel>
-                      <Select
-                        value={saleForm.paymentMethod}
-                        label="Payment method"
-                        onChange={updateSaleForm("paymentMethod")}
-                        sx={{ minHeight: 56 }}
-                      >
-                        <MenuItem value="EFT">EFT</MenuItem>
-                        <MenuItem value="Card">Card</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </MDBox>
                   <MDBox mb={2}>
                     <FormControl fullWidth>
                       <InputLabel shrink>Select treatments</InputLabel>
@@ -332,7 +586,7 @@ function Sales() {
                           )
                           .map((item) => (
                             <MenuItem value={item.id} key={item.id}>
-                              {item.name}
+                              {item.name} — R{Number(item.price).toFixed(2)}
                             </MenuItem>
                           ))}
                       </Select>
@@ -375,7 +629,7 @@ function Sales() {
                           )
                           .map((item) => (
                             <MenuItem value={item.id} key={item.id}>
-                              {item.name}
+                              {item.name} — R{Number(item.price).toFixed(2)}
                             </MenuItem>
                           ))}
                       </Select>
@@ -384,18 +638,28 @@ function Sales() {
                   <MDBox mt={2} mb={3}>
                     <MDInput
                       type="number"
-                      label="Quantity"
+                      label="Product quantity"
                       value={saleForm.quantity}
                       onChange={updateSaleForm("quantity")}
                       inputProps={{ min: 1 }}
                       fullWidth
                     />
                   </MDBox>
+                  <MDTypography variant="caption" color="text" display="block" mb={2}>
+                    Each selected treatment is counted once; product quantity applies to selected
+                    products.
+                  </MDTypography>
                   <MDTypography variant="button" display="block" mb={2}>
                     Total: R{total.toFixed(2)}
                   </MDTypography>
-                  <MDButton type="submit" variant="gradient" color="primary" fullWidth>
-                    Save Sale
+                  <MDButton
+                    type="submit"
+                    variant="gradient"
+                    color="primary"
+                    fullWidth
+                    disabled={isSavingSale}
+                  >
+                    {isSavingSale ? "Saving..." : "Save Sale"}
                   </MDButton>
                 </MDBox>
               </MDBox>
@@ -485,6 +749,13 @@ function Sales() {
           </Grid>
         </Grid>
       </MDBox>
+      {consultationClient && (
+        <ClientConsultationForm
+          client={consultationClient}
+          onClose={() => setConsultationClient(null)}
+          onSave={saveConsultation}
+        />
+      )}
       <Footer />
     </DashboardLayout>
   );
