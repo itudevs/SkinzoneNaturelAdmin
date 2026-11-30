@@ -10,6 +10,10 @@ export interface ClientDto {
   address: string;
 }
 
+export interface UpdateClientDto extends ClientDto {
+  id: number;
+}
+
 export interface ClientListDto {
   id: number;
   name: string;
@@ -57,6 +61,7 @@ export interface ClientFormDto {
   date: string;
   todayTreatmentGoal: string;
   answers: Record<string, unknown>;
+  time: string;
   client: ClientDto;
 }
 
@@ -96,6 +101,11 @@ export const createClient = async (client: ClientDto): Promise<void> => {
   await api.post<void, ClientDto>(`${CLIENTS_ENDPOINT}/add/client`, client, token);
 };
 
+export const updateClient = async (client: UpdateClientDto): Promise<void> => {
+  const token = await getAuthToken();
+  await api.post<void, UpdateClientDto>(`${CLIENTS_ENDPOINT}/update`, client, token);
+};
+
 export const getClient = async (clientId: number): Promise<ClientDto> => {
   const token = await getAuthToken();
   return api.get<ClientDto>(clientEndpoint(clientId), token);
@@ -103,10 +113,14 @@ export const getClient = async (clientId: number): Promise<ClientDto> => {
 
 export const getClientTransactions = async (clientId: number): Promise<TransactionDto[]> => {
   const token = await getAuthToken();
-  const transactions = await api.get<TransactionDto[]>(
+  const transactions = await api.get<TransactionDto[] | null>(
     `${CLIENTS_ENDPOINT}/transactions/${encodeURIComponent(clientId)}`,
     token
   );
+  if (transactions == null) {
+    return [];
+  }
+
   if (!Array.isArray(transactions)) {
     throw new Error("The client transactions response was not a list.");
   }

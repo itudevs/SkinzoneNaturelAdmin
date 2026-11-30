@@ -122,3 +122,34 @@ export const saveClientConsultation = (clients, clientId, consultation) => {
   saveClients(updatedClients);
   return updatedClients;
 };
+
+export const markClientConsultationSynced = (clients, clientId, consultationId) => {
+  if (!clients.some((client) => client.id === clientId)) {
+    throw new Error("The selected client could not be found.");
+  }
+
+  let consultationFound = false;
+  const updatedClients = clients.map((client) =>
+    client.id === clientId
+      ? {
+          ...client,
+          consultationForms: (client.consultationForms || []).map((form) => {
+            if (form.id !== consultationId) {
+              return form;
+            }
+
+            const { pendingFormDto, ...syncedForm } = form;
+            consultationFound = true;
+            return syncedForm;
+          }),
+        }
+      : client
+  );
+
+  if (!consultationFound) {
+    throw new Error("The saved consultation form could not be found.");
+  }
+
+  saveClients(updatedClients);
+  return updatedClients;
+};

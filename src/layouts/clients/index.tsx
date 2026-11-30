@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Card from "@mui/material/Card";
 import Dialog from "@mui/material/Dialog";
@@ -29,6 +29,7 @@ import {
   getClientForms,
   getClients,
   getClientTransactions,
+  updateClient,
 } from "layouts/clients/clientApi";
 import { createConsultationFormsPdf, createConsultationPdf } from "layouts/clients/consultationPdf";
 
@@ -75,6 +76,16 @@ function Clients() {
   const [clients, setClients] = useState([]);
   const [isLoadingClients, setIsLoadingClients] = useState(true);
   const [selectedClient, setSelectedClient] = useState(null);
+  const [clientDetailsForm, setClientDetailsForm] = useState({
+    name: "",
+    surname: "",
+    email: "",
+    phone: "",
+    address: "",
+  });
+  const [isClientDetailsDirty, setIsClientDetailsDirty] = useState(false);
+  const [isUpdatingClient, setIsUpdatingClient] = useState(false);
+  const isClientDetailsDirtyRef = useRef(false);
   const [selectedConsultation, setSelectedConsultation] = useState(null);
   const [clientTransactions, setClientTransactions] = useState([]);
   const [clientForms, setClientForms] = useState([]);
@@ -139,6 +150,15 @@ function Clients() {
             setSelectedClient((current) =>
               current?.id === selectedClient.id ? { ...current, ...details } : current
             );
+            if (!isClientDetailsDirtyRef.current) {
+              setClientDetailsForm({
+                name: details.name || "",
+                surname: details.surname || "",
+                email: details.email || "",
+                phone: details.phone || "",
+                address: details.address || "",
+              });
+            }
           }
         } else if (modalView === "transactions") {
           const transactions = await getClientTransactions(selectedClient.id);
@@ -182,6 +202,15 @@ function Clients() {
   const openClientModal = (client, view = "details") => {
     setMessage(null);
     setSelectedClient(client);
+    setClientDetailsForm({
+      name: client.name || "",
+      surname: client.surname || "",
+      email: client.email || "",
+      phone: client.phone || "",
+      address: client.address || "",
+    });
+    setIsClientDetailsDirty(false);
+    isClientDetailsDirtyRef.current = false;
     setSelectedConsultation(null);
     setModalView(view);
     setTransactionDateFilter("");
@@ -189,10 +218,71 @@ function Clients() {
     setClientForms([]);
   };
 
+  const updateClientDetailsForm = (field) => (event) => {
+    setClientDetailsForm((current) => ({ ...current, [field]: event.target.value }));
+    setIsClientDetailsDirty(true);
+    isClientDetailsDirtyRef.current = true;
+  };
+
   const closeClientModal = () => {
+    if (isUpdatingClient) {
+      return;
+    }
+
     setSelectedClient(null);
     setSelectedConsultation(null);
     setTransactionDateFilter("");
+  };
+
+  const saveClientDetails = async () => {
+    if (!selectedClient) {
+      return;
+    }
+
+    if (
+      !clientDetailsForm.name.trim() ||
+      !clientDetailsForm.surname.trim() ||
+      !clientDetailsForm.phone.trim()
+    ) {
+      setMessage({ color: "error", text: "Enter the client's name, surname, and phone number." });
+      return;
+    }
+
+    const updatedClientDto = {
+      id: selectedClient.id,
+      name: clientDetailsForm.name.trim(),
+      surname: clientDetailsForm.surname.trim(),
+      phone: clientDetailsForm.phone.trim(),
+      email: clientDetailsForm.email.trim(),
+      address: clientDetailsForm.address.trim(),
+    };
+
+    setIsUpdatingClient(true);
+    try {
+      await updateClient(updatedClientDto);
+      const updatedClient = { ...selectedClient, ...updatedClientDto };
+      setSelectedClient(updatedClient);
+      setClients((current) =>
+        current.map((client) => (client.id === updatedClient.id ? updatedClient : client))
+      );
+      setClientDetailsForm({
+        name: updatedClientDto.name,
+        surname: updatedClientDto.surname,
+        email: updatedClientDto.email,
+        phone: updatedClientDto.phone,
+        address: updatedClientDto.address,
+      });
+      setIsClientDetailsDirty(false);
+      isClientDetailsDirtyRef.current = false;
+      setMessage({ color: "success", text: "Client details updated successfully." });
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not update client details.",
+      });
+    } finally {
+      setIsUpdatingClient(false);
+    }
   };
 
   const addClient = async () => {
@@ -609,34 +699,70 @@ function Clients() {
             </MDBox>
           ) : (
             <MDBox pt={1}>
-              <MDTypography variant="caption" color="text" display="block" mb={2}>
-                Client details are read-only because the current API does not provide an update
-                endpoint.
-              </MDTypography>
               <MDBox mb={2}>
-                <MDInput label="Name" value={selectedClient?.name || ""} disabled fullWidth />
+                <MDInput
+                  label="Name"
+                  value={clientDetailsForm.name}
+                  onChange={updateClientDetailsForm("name")}
+                  disabled={isUpdatingClient}
+                  fullWidth
+                />
               </MDBox>
               <MDBox mb={2}>
-                <MDInput label="Surname" value={selectedClient?.surname || ""} disabled fullWidth />
+                <MDInput
+                  label="Surname"
+                  value={clientDetailsForm.surname}
+                  onChange={updateClientDetailsForm("surname")}
+                  disabled={isUpdatingClient}
+                  fullWidth
+                />
               </MDBox>
               <MDBox mb={2}>
                 <MDInput
                   type="email"
                   label="Email"
-                  value={selectedClient?.email || ""}
-                  disabled
+                  value={clientDetailsForm.email}
+                  onChange={updateClientDetailsForm("email")}
+                  disabled={isUpdatingClient}
                   fullWidth
                 />
               </MDBox>
-              <MDInput label="Phone" value={selectedClient?.phone || ""} disabled fullWidth />
+              <MDInput
+                label="Phone"
+                value={clientDetailsForm.phone}
+                onChange={updateClientDetailsForm("phone")}
+                disabled={isUpdatingClient}
+                fullWidth
+              />
               <MDBox mt={2}>
-                <MDInput label="Address" value={selectedClient?.address || ""} disabled fullWidth />
+                <MDInput
+                  label="Address"
+                  value={clientDetailsForm.address}
+                  onChange={updateClientDetailsForm("address")}
+                  disabled={isUpdatingClient}
+                  fullWidth
+                />
               </MDBox>
             </MDBox>
           )}
         </DialogContent>
         <DialogActions>
-          <MDButton variant="text" color="dark" onClick={closeClientModal}>
+          {modalView === "details" && (
+            <MDButton
+              variant="gradient"
+              color="primary"
+              onClick={saveClientDetails}
+              disabled={!isClientDetailsDirty || isUpdatingClient}
+            >
+              {isUpdatingClient ? "Saving..." : "Save changes"}
+            </MDButton>
+          )}
+          <MDButton
+            variant="text"
+            color="dark"
+            onClick={closeClientModal}
+            disabled={isUpdatingClient}
+          >
             close
           </MDButton>
         </DialogActions>

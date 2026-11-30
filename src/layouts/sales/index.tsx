@@ -23,29 +23,25 @@ import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
 import { createClient, getClientDisplayName, getClients } from "layouts/clients/clientApi";
 import ClientConsultationForm from "layouts/clients/ClientConsultationForm";
-import { saveClientConsultation } from "layouts/clients/clientStore";
+import { markClientConsultationSynced, saveClientConsultation } from "layouts/clients/clientStore";
 
 const SALES_STORAGE_KEY = "skinzone-sales";
-const TREATMENT_LIST_ENDPOINT = "/treatment/treatments";
-
-const products = [
-  { id: "PROD-001", name: "GENOP Cleanser", price: 280 },
-  { id: "PROD-002", name: "Lamelle Moisturiser", price: 650 },
-  { id: "PROD-003", name: "Fargon Sunscreen", price: 450 },
-  { id: "PROD-004", name: "Evolution Serum", price: 520 },
-];
+const TREATMENT_LIST_ENDPOINT = "/sale/treatments";
+const PRODUCT_LIST_ENDPOINT = "/sale/products";
+const SAVE_SALE_ENDPOINT = "/sale/save/sale";
+const SAVE_FORM_ENDPOINT = "/sale/save/form";
 
 function Sales() {
   const [treatments, setTreatments] = useState([]);
+  const [products, setProducts] = useState([]);
   const [clients, setClients] = useState([]);
   const [isLoadingClients, setIsLoadingClients] = useState(true);
+  const [isSavingSale, setIsSavingSale] = useState(false);
   const [consultationClient, setConsultationClient] = useState(null);
   const [sales, setSales] = useState([]);
   const [isSalesLoaded, setIsSalesLoaded] = useState(false);
   const [saleForm, setSaleForm] = useState({
     clientId: "",
-    paymentMethod: "",
-    visitType: "",
     treatmentIds: [],
     productIds: [],
     quantity: 1,
@@ -114,20 +110,22 @@ function Sales() {
         }
 
         const token = await getAuthToken();
-        const treatmentList = await api.get(TREATMENT_LIST_ENDPOINT, token);
+        const [treatmentList, productList] = await Promise.all([
+          api.get(TREATMENT_LIST_ENDPOINT, token),
+          api.get(PRODUCT_LIST_ENDPOINT, token),
+        ]);
+        const availableTreatments =
+          treatmentList === null || treatmentList === undefined ? [] : treatmentList;
+        const availableProducts =
+          productList === null || productList === undefined ? [] : productList;
 
-        if (!Array.isArray(treatmentList)) {
-          throw new Error("The treatment list response was not a list.");
+        if (!Array.isArray(availableTreatments) || !Array.isArray(availableProducts)) {
+          throw new Error("The product and treatment responses must be lists.");
         }
 
         if (isMounted) {
-          setTreatments(
-            treatmentList.map((treatment) => ({
-              id: treatment.id,
-              name: treatment.name,
-              price: treatment.retailPrice,
-            }))
-          );
+          setTreatments(availableTreatments);
+          setProducts(availableProducts);
         }
       } catch (error) {
         if (isMounted) {
@@ -163,10 +161,10 @@ function Sales() {
   const selectedTreatments = treatments.filter((item) => saleForm.treatmentIds.includes(item.id));
   const selectedProducts = products.filter((item) => saleForm.productIds.includes(item.id));
   const selectedItems = [...selectedTreatments, ...selectedProducts];
-  const total = selectedItems.reduce(
-    (sum, item) => sum + item.price * Number(saleForm.quantity || 0),
-    0
-  );
+  const productQuantity = Number(saleForm.quantity || 0);
+  const total =
+    selectedTreatments.reduce((sum, item) => sum + Number(item.price), 0) +
+    selectedProducts.reduce((sum, item) => sum + Number(item.price) * productQuantity, 0);
 
   const updateSaleForm = (field) => (event) =>
     setSaleForm((current) => ({ ...current, [field]: event.target.value }));
@@ -174,12 +172,33 @@ function Sales() {
   const selectedClient = clients.find((client) => client.id === Number(saleForm.clientId));
 
   const saveConsultation = (answers) => {
+    const now = new Date();
+    const formDto = {
+      date: answers.consultationDate,
+      todayTreatmentGoal: answers.treatmentGoal,
+      answers,
+      time: now.toTimeString().slice(0, 5),
+      client: {
+        name: consultationClient.name,
+        surname: consultationClient.surname,
+        phone: consultationClient.phone,
+        email: consultationClient.email,
+        address: consultationClient.address,
+      },
+    };
+
     try {
-      const updatedClients = saveClientConsultation(clients, consultationClient.id, answers);
+      const updatedClients = saveClientConsultation(clients, consultationClient.id, {
+        ...answers,
+        pendingFormDto: formDto,
+      });
       const updatedClient = updatedClients.find((client) => client.id === consultationClient.id);
       setClients(updatedClients);
       setConsultationClient(updatedClient);
-      setMessage({ color: "success", text: "Consultation form saved successfully." });
+      setMessage({
+        color: "success",
+        text: "Consultation saved locally. It will be sent when you save this client's sale.",
+      });
       return true;
     } catch (error) {
       setMessage({
@@ -247,15 +266,13 @@ function Sales() {
     }
   };
 
-  const saveSale = (event) => {
+  const saveSale = async (event) => {
     event.preventDefault();
 
     if (
       !saleForm.clientId ||
-      !saleForm.paymentMethod ||
-      !saleForm.visitType ||
       !selectedItems.length ||
-      Number(saleForm.quantity) <= 0
+      (saleForm.productIds.length > 0 && productQuantity <= 0)
     ) {
       setMessage({ color: "error", text: "Complete all sale details before saving." });
       return;
@@ -268,35 +285,94 @@ function Sales() {
     }
 
     const transactionDate = new Date().toISOString();
-    setSales((current) => [
-      ...current,
-      {
-        saleId: Date.now(),
-        clientId: client.id,
-        clientName: client.name,
-        paymentMethod: saleForm.paymentMethod,
-        visitType: saleForm.visitType,
-        items: selectedItems.map((item) => ({
+    const sale = {
+      saleId: Date.now(),
+      clientId: client.id,
+      clientName: client.name,
+      items: [
+        ...selectedTreatments.map((item) => ({
           itemId: item.id,
           name: item.name,
-          type: treatments.includes(item) ? "Treatment" : "Product",
-          amount: item.price * Number(saleForm.quantity),
+          type: "Treatment",
+          amount: Number(item.price),
         })),
-        itemName: selectedItems.map((item) => item.name).join(", "),
-        quantity: Number(saleForm.quantity),
-        total,
-        transactionDate,
-      },
-    ]);
-    setSaleForm({
-      clientId: "",
-      paymentMethod: "",
-      visitType: "",
-      treatmentIds: [],
-      productIds: [],
-      quantity: 1,
-    });
-    setMessage({ color: "success", text: "Sale saved successfully." });
+        ...selectedProducts.map((item) => ({
+          itemId: item.id,
+          name: item.name,
+          type: "Product",
+          amount: Number(item.price) * productQuantity,
+        })),
+      ],
+      itemName: selectedItems.map((item) => item.name).join(", "),
+      quantity: productQuantity,
+      total,
+      transactionDate,
+    };
+
+    setIsSavingSale(true);
+    try {
+      const token = await getAuthToken();
+      await api.post(
+        SAVE_SALE_ENDPOINT,
+        {
+          saleTotal: total,
+          products: saleForm.productIds,
+          treatments: saleForm.treatmentIds,
+          productQuantity: saleForm.productIds.length ? productQuantity : 0,
+          client: {
+            name: client.name,
+            surname: client.surname,
+            phone: client.phone,
+            email: client.email,
+            address: client.address,
+          },
+        },
+        token
+      );
+      setSales((current) => [...current, sale]);
+      setSaleForm({
+        clientId: "",
+        treatmentIds: [],
+        productIds: [],
+        quantity: 1,
+      });
+
+      const pendingForms = (client.consultationForms || []).filter((form) => form.pendingFormDto);
+      let updatedClients = clients;
+      try {
+        for (const form of pendingForms) {
+          await api.post(SAVE_FORM_ENDPOINT, form.pendingFormDto, token);
+          updatedClients = markClientConsultationSynced(updatedClients, client.id, form.id);
+        }
+
+        if (updatedClients !== clients) {
+          setClients(updatedClients);
+        }
+        setMessage({
+          color: "success",
+          text: pendingForms.length
+            ? "Sale and consultation form saved successfully."
+            : "Sale saved successfully.",
+        });
+      } catch (error) {
+        if (updatedClients !== clients) {
+          setClients(updatedClients);
+        }
+        setMessage({
+          color: "warning",
+          text: `Sale saved, but consultation form sync did not finish. The form remains saved locally and may be sent again: ${
+            error instanceof Error ? error.message : "Unknown error."
+          }`,
+        });
+      }
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not save the sale.",
+      });
+    } finally {
+      setIsSavingSale(false);
+    }
   };
 
   const generateReport = () => {
@@ -475,34 +551,6 @@ function Sales() {
                   )}
                   <MDBox mb={2}>
                     <FormControl fullWidth>
-                      <InputLabel shrink>Visit type</InputLabel>
-                      <Select
-                        value={saleForm.visitType}
-                        label="Visit type"
-                        onChange={updateSaleForm("visitType")}
-                        sx={{ minHeight: 56 }}
-                      >
-                        <MenuItem value="Booking">Booking</MenuItem>
-                        <MenuItem value="Consultation">Consultation</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </MDBox>
-                  <MDBox mb={2}>
-                    <FormControl fullWidth>
-                      <InputLabel shrink>Payment method</InputLabel>
-                      <Select
-                        value={saleForm.paymentMethod}
-                        label="Payment method"
-                        onChange={updateSaleForm("paymentMethod")}
-                        sx={{ minHeight: 56 }}
-                      >
-                        <MenuItem value="EFT">EFT</MenuItem>
-                        <MenuItem value="Card">Card</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </MDBox>
-                  <MDBox mb={2}>
-                    <FormControl fullWidth>
                       <InputLabel shrink>Select treatments</InputLabel>
                       <Select
                         multiple
@@ -581,7 +629,7 @@ function Sales() {
                           )
                           .map((item) => (
                             <MenuItem value={item.id} key={item.id}>
-                              {item.name}
+                              {item.name} — R{Number(item.price).toFixed(2)}
                             </MenuItem>
                           ))}
                       </Select>
@@ -590,18 +638,28 @@ function Sales() {
                   <MDBox mt={2} mb={3}>
                     <MDInput
                       type="number"
-                      label="Quantity"
+                      label="Product quantity"
                       value={saleForm.quantity}
                       onChange={updateSaleForm("quantity")}
                       inputProps={{ min: 1 }}
                       fullWidth
                     />
                   </MDBox>
+                  <MDTypography variant="caption" color="text" display="block" mb={2}>
+                    Each selected treatment is counted once; product quantity applies to selected
+                    products.
+                  </MDTypography>
                   <MDTypography variant="button" display="block" mb={2}>
                     Total: R{total.toFixed(2)}
                   </MDTypography>
-                  <MDButton type="submit" variant="gradient" color="primary" fullWidth>
-                    Save Sale
+                  <MDButton
+                    type="submit"
+                    variant="gradient"
+                    color="primary"
+                    fullWidth
+                    disabled={isSavingSale}
+                  >
+                    {isSavingSale ? "Saving..." : "Save Sale"}
                   </MDButton>
                 </MDBox>
               </MDBox>

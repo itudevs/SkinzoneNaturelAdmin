@@ -99,6 +99,7 @@ ConsultationSelect.propTypes = {
 function ClientConsultationForm({ client, onClose, onSave }) {
   const [activeStep, setActiveStep] = useState(0);
   const [answers, setAnswers] = useState(createInitialAnswers);
+  const [isSaving, setIsSaving] = useState(false);
 
   const updateAnswer = (field) => (event) =>
     setAnswers((current) => ({ ...current, [field]: event.target.value }));
@@ -108,9 +109,14 @@ function ClientConsultationForm({ client, onClose, onSave }) {
       [section]: { ...current[section], [field]: event.target.value },
     }));
 
-  const handleSave = () => {
-    if (onSave(answers)) {
-      onClose();
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      if (await onSave(answers)) {
+        onClose();
+      }
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -402,8 +408,8 @@ function ClientConsultationForm({ client, onClose, onSave }) {
             Next
           </MDButton>
         ) : (
-          <MDButton variant="gradient" color="primary" onClick={handleSave}>
-            Save consultation
+          <MDButton variant="gradient" color="primary" onClick={handleSave} disabled={isSaving}>
+            {isSaving ? "Saving..." : "Save consultation"}
           </MDButton>
         )}
       </DialogActions>
