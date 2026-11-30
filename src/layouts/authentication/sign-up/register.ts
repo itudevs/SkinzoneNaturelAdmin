@@ -5,6 +5,10 @@ import { api } from "../apiClient";
 import { RegisterUserDto } from "Dtos";
 
 export const register = async (user: RegisterUserDto, password: string) => {
+  if (!auth) {
+    throw new Error("Firebase authentication is not configured.");
+  }
+
   const result = await createUserWithEmailAndPassword(auth, user.Email, password);
   const idToken = await result.user.getIdToken();
   const registeredUser: RegisterUserDto = {

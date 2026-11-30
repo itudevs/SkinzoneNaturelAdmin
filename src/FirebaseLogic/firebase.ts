@@ -8,5 +8,10 @@ const firebaseConfig = {
   appId: process.env.REACT_APP_FIREBASE_APP_ID,
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+const hasFirebaseConfig =
+  process.env.REACT_APP_DEMO_MODE !== "true" &&
+  Object.values(firebaseConfig).every(
+    (value) => typeof value === "string" && value.trim().length > 0
+  );
+
+export const auth = hasFirebaseConfig ? getAuth(initializeApp(firebaseConfig)) : null;

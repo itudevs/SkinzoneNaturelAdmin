@@ -73,13 +73,15 @@ export default function App() {
   const [onMouseEnter, setOnMouseEnter] = useState(false);
   const [rtlCache, setRtlCache] = useState(null);
   const { pathname } = useLocation();
-  const [authenticatedUser, setAuthenticatedUser] = useState(auth.currentUser);
+  const [authenticatedUser, setAuthenticatedUser] = useState(auth?.currentUser || null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
-  const isDemoMode = process.env.NODE_ENV === "development";
+  const isDemoMode =
+    process.env.REACT_APP_DEMO_MODE === "true" || process.env.NODE_ENV === "development" || !auth;
   const isAuthenticationRoute = pathname.startsWith("/authentication/");
 
   useEffect(() => {
-    if (isDemoMode) {
+    if (isDemoMode || !auth) {
+      setIsAuthLoading(false);
       return undefined;
     }
 

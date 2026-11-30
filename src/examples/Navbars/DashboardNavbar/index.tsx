@@ -85,13 +85,15 @@ function DashboardNavbar({ absolute, light, isMini }) {
 
   const handleLogout = async () => {
     try {
-      await signOut(auth);
+      if (auth) {
+        await signOut(auth);
+      }
     } finally {
       localStorage.removeItem("authToken");
       localStorage.removeItem("currentUser");
       sessionStorage.removeItem("authToken");
       sessionStorage.removeItem("currentUser");
-      navigate("/authentication/sign-in", { replace: true });
+      navigate("/dashboard", { replace: true });
     }
   };
 

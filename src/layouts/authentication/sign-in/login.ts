@@ -13,6 +13,10 @@ export interface LoginResult {
 
 export const login = async (email: string, password: string): Promise<LoginResult> => {
   try {
+    if (!auth) {
+      throw new Error("Firebase authentication is not configured.");
+    }
+
     const result = await signInWithEmailAndPassword(auth, email, password);
     const idToken = await result.user.getIdToken();
     const user = await api.post<LoginUserDto, { Email: string }>(
