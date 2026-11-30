@@ -26,8 +26,21 @@ import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
+import { isDemoMode } from "FirebaseLogic/firebase";
 
 const getErrorMessage = (error, fallback) => (error instanceof Error ? error.message : fallback);
+const demoStockCategories = ["Skin Care"];
+const demoStockItems = [
+  {
+    id: 1,
+    name: "Daily Hydrating Moisturiser",
+    category: "Skin Care",
+    dateReceived: "2026-11-20",
+    amountAvailable: 8,
+    clinicalPrice: 280,
+    retailPrice: 420,
+  },
+];
 const formatProductPrice = (price) => {
   if (price === null || price === undefined || price === "") {
     return "N/A";
@@ -67,6 +80,11 @@ function Stock() {
 
     const loadStockItems = async () => {
       try {
+        if (isDemoMode) {
+          setStockItems(demoStockItems);
+          return;
+        }
+
         const token = await getAuthToken();
         const products = await api.get("/stock/products", token);
 
@@ -102,6 +120,11 @@ function Stock() {
   useEffect(() => {
     const loadCategories = async () => {
       try {
+        if (isDemoMode) {
+          setCategories(demoStockCategories);
+          return;
+        }
+
         const token = await getAuthToken();
         const productCategories = await api.get("/stock/categories", token);
         setCategories(productCategories);

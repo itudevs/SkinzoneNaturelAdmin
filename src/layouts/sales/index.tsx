@@ -21,6 +21,7 @@ import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
+import { isDemoMode } from "FirebaseLogic/firebase";
 import { createClient, getClientDisplayName, getClients } from "layouts/clients/clientApi";
 import ClientConsultationForm from "layouts/clients/ClientConsultationForm";
 import { markClientConsultationSynced, saveClientConsultation } from "layouts/clients/clientStore";
@@ -30,6 +31,18 @@ const TREATMENT_LIST_ENDPOINT = "/sale/treatments";
 const PRODUCT_LIST_ENDPOINT = "/sale/products";
 const SAVE_SALE_ENDPOINT = "/sale/save/sale";
 const SAVE_FORM_ENDPOINT = "/sale/save/form";
+const demoTreatments = [{ id: 1, name: "Hydrating Facial", price: 650 }];
+const demoProducts = [{ id: 1, name: "Daily Hydrating Moisturiser", price: 420 }];
+const demoSales = [
+  {
+    saleId: 1,
+    clientId: 1,
+    clientName: "John Michael",
+    itemName: "Hydrating Facial",
+    total: 650,
+    transactionDate: new Date().toISOString(),
+  },
+];
 
 function Sales() {
   const [treatments, setTreatments] = useState([]);
@@ -104,9 +117,19 @@ function Sales() {
           throw new Error("Saved sales data is not in the expected format.");
         }
 
+        const salesToShow = isDemoMode && savedSales.length === 0 ? demoSales : savedSales;
         if (isMounted) {
-          setSales(savedSales);
+          setSales(salesToShow);
           setIsSalesLoaded(true);
+        }
+
+        if (isDemoMode) {
+          if (isMounted) {
+            setTreatments(demoTreatments);
+            setProducts(demoProducts);
+            setReport(salesToShow);
+          }
+          return;
         }
 
         const token = await getAuthToken();

@@ -1,6 +1,7 @@
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
-import { loadClients } from "layouts/clients/clientStore";
+import { initialClients, loadClients } from "layouts/clients/clientStore";
+import { isDemoMode } from "FirebaseLogic/firebase";
 
 export interface ClientDto {
   name: string;
@@ -70,6 +71,19 @@ const clientEndpoint = (clientId: number) =>
   `${CLIENTS_ENDPOINT}/client/${encodeURIComponent(clientId)}`;
 
 export const getClients = async (): Promise<ClientRecord[]> => {
+  if (isDemoMode) {
+    const [client] = initialClients;
+    return [
+      {
+        ...client,
+        surname: "",
+        email: client.email || "",
+        phone: client.phone || "",
+        address: client.address || "",
+      },
+    ];
+  }
+
   const token = await getAuthToken();
   const clients = await api.get<ClientListDto[] | null>(`${CLIENTS_ENDPOINT}/clients`, token);
   if (clients == null) {

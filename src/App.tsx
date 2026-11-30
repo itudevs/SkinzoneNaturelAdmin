@@ -49,7 +49,7 @@ import createCache from "@emotion/cache";
 // Material Dashboard 2 React routes
 import routes from "routes";
 import SignUpConfirmation from "layouts/authentication/sign-up-confirmation";
-import { auth } from "FirebaseLogic/firebase";
+import { auth, isDemoMode } from "FirebaseLogic/firebase";
 
 // Material Dashboard 2 React contexts
 import { useMaterialUIController, setMiniSidenav, setOpenConfigurator } from "context";
@@ -75,8 +75,6 @@ export default function App() {
   const { pathname } = useLocation();
   const [authenticatedUser, setAuthenticatedUser] = useState(auth?.currentUser || null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
-  const isDemoMode =
-    process.env.REACT_APP_DEMO_MODE === "true" || process.env.NODE_ENV === "development" || !auth;
   const isAuthenticationRoute = pathname.startsWith("/authentication/");
 
   useEffect(() => {

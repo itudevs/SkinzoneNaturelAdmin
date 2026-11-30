@@ -26,8 +26,20 @@ import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
+import { isDemoMode } from "FirebaseLogic/firebase";
 
 const getErrorMessage = (error, fallback) => (error instanceof Error ? error.message : fallback);
+const demoTreatmentCategories = [{ treatmentCategory: "Facials", numberOfTreatments: 1 }];
+const demoTreatments = [
+  {
+    id: 1,
+    name: "Hydrating Facial",
+    category: "Facials",
+    retailPrice: 650,
+    discount: 0,
+    numberOfPeopleTreated: 8,
+  },
+];
 
 const getTreatmentCatalog = async (token) => {
   const [categories, treatments] = await Promise.all([
@@ -83,6 +95,12 @@ function Treatments() {
 
     const loadCatalog = async () => {
       try {
+        if (isDemoMode) {
+          setCategories(demoTreatmentCategories);
+          setTreatments(demoTreatments);
+          return;
+        }
+
         const token = await getAuthToken();
         const catalog = await getTreatmentCatalog(token);
 
@@ -130,8 +148,9 @@ function Treatments() {
     setMessage(null);
 
     try {
-      const token = await getAuthToken();
-      const details = await getDetailedTreatments(treatments, token);
+      const details = isDemoMode
+        ? treatments
+        : await getDetailedTreatments(treatments, await getAuthToken());
       setCategoryTreatments(details.filter((treatment) => treatment.category === categoryName));
     } catch (error) {
       setMessage({
@@ -149,8 +168,9 @@ function Treatments() {
     setMessage(null);
 
     try {
-      const token = await getAuthToken();
-      const details = await api.get(`/treatment/treatment/${treatment.id}`, token);
+      const details = isDemoMode
+        ? treatment
+        : await api.get(`/treatment/treatment/${treatment.id}`, await getAuthToken());
 
       if (!details || typeof details !== "object") {
         throw new Error("The treatment details response was invalid.");

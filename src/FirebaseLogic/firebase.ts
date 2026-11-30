@@ -15,3 +15,6 @@ const hasFirebaseConfig =
   );
 
 export const auth = hasFirebaseConfig ? getAuth(initializeApp(firebaseConfig)) : null;
+
+export const isDemoMode =
+  process.env.REACT_APP_DEMO_MODE === "true" || process.env.NODE_ENV === "development" || !auth;
