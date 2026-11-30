@@ -75,16 +75,21 @@ export default function App() {
   const { pathname } = useLocation();
   const [authenticatedUser, setAuthenticatedUser] = useState(auth.currentUser);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const isDemoMode = process.env.NODE_ENV === "development";
   const isAuthenticationRoute = pathname.startsWith("/authentication/");
 
   useEffect(() => {
+    if (isDemoMode) {
+      return undefined;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthenticatedUser(user);
       setIsAuthLoading(false);
     });
 
     return unsubscribe;
-  }, []);
+  }, [isDemoMode]);
 
   // Cache for the rtl
   useMemo(() => {
@@ -127,6 +132,10 @@ export default function App() {
   }, [pathname]);
 
   const getProtectedElement = (element) => {
+    if (isDemoMode) {
+      return element;
+    }
+
     if (isAuthLoading) {
       return (
         <MDBox minHeight="100vh" display="flex" justifyContent="center" alignItems="center">
@@ -145,6 +154,17 @@ export default function App() {
       }
 
       if (route.route) {
+        if (isDemoMode && route.route.startsWith("/authentication/")) {
+          return (
+            <Route
+              exact
+              path={route.route}
+              element={<Navigate to="/dashboard" replace />}
+              key={route.key}
+            />
+          );
+        }
+
         const isPublicRoute = ["/authentication/sign-in", "/authentication/sign-up"].includes(
           route.route
         );
@@ -184,7 +204,7 @@ export default function App() {
     <CacheProvider value={rtlCache}>
       <ThemeProvider theme={darkMode ? themeDarkRTL : themeRTL}>
         <CssBaseline />
-        {layout === "dashboard" && authenticatedUser && !isAuthenticationRoute && (
+        {layout === "dashboard" && (isDemoMode || authenticatedUser) && !isAuthenticationRoute && (
           <>
             <Sidenav
               color={sidenavColor}
@@ -201,10 +221,16 @@ export default function App() {
         {layout === "vr" && <Configurator />}
         <Routes>
           {getRoutes(routes)}
-          <Route path="/" element={<Navigate to="/authentication/sign-in" replace />} />
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route
             path="/authentication/sign-up-confirmation"
-            element={getProtectedElement(<SignUpConfirmation />)}
+            element={
+              isDemoMode ? (
+                <Navigate to="/dashboard" replace />
+              ) : (
+                getProtectedElement(<SignUpConfirmation />)
+              )
+            }
           />
           <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>
@@ -213,7 +239,7 @@ export default function App() {
   ) : (
     <ThemeProvider theme={darkMode ? themeDark : theme}>
       <CssBaseline />
-      {layout === "dashboard" && authenticatedUser && !isAuthenticationRoute && (
+      {layout === "dashboard" && (isDemoMode || authenticatedUser) && !isAuthenticationRoute && (
         <>
           <Sidenav
             color={sidenavColor}
@@ -230,10 +256,16 @@ export default function App() {
       {layout === "vr" && <Configurator />}
       <Routes>
         {getRoutes(routes)}
-        <Route path="/" element={<Navigate to="/authentication/sign-in" replace />} />
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route
           path="/authentication/sign-up-confirmation"
-          element={getProtectedElement(<SignUpConfirmation />)}
+          element={
+            isDemoMode ? (
+              <Navigate to="/dashboard" replace />
+            ) : (
+              getProtectedElement(<SignUpConfirmation />)
+            )
+          }
         />
         <Route path="*" element={<Navigate to="/dashboard" />} />
       </Routes>

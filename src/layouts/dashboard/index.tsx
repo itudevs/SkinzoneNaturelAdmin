@@ -75,6 +75,11 @@ const sales = [
       { name: "Body Sculpting", type: "Treatment", amount: 850, quantity: 1 },
     ],
   },
+  {
+    saleId: 7,
+    date: "2026-11-21",
+    items: [{ name: "Deep Cleansing Facial", type: "Treatment", amount: 650, quantity: 1 }],
+  },
 ];
 
 const monthlySalesHistory = {
@@ -115,6 +120,14 @@ const expenses = [
     price: 12500,
     category: "Salaries and Wages",
     date: "2026-11-10",
+  },
+  {
+    expenseId: 4,
+    name: "Social media promotion",
+    quantity: 1,
+    price: 500,
+    category: "Marketing and Advertising",
+    date: "2026-11-20",
   },
 ];
 
@@ -240,6 +253,9 @@ function Dashboard() {
             </MDTypography>
             <MDTypography variant="body2" color="text">
               Monitor sales, treatments, stock, expenses and profit performance.
+            </MDTypography>
+            <MDTypography variant="caption" color="text">
+              Demo data · sample figures only
             </MDTypography>
           </MDBox>
           <MDBox display="flex" alignItems="center" gap={1}>
