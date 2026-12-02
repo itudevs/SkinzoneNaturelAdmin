@@ -73,17 +73,66 @@ export default function App() {
   const [onMouseEnter, setOnMouseEnter] = useState(false);
   const [rtlCache, setRtlCache] = useState(null);
   const { pathname } = useLocation();
-  const [authenticatedUser, setAuthenticatedUser] = useState(auth.currentUser);
+  const [authenticatedUser, setAuthenticatedUser] = useState(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const isAuthenticationRoute = pathname.startsWith("/authentication/");
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setAuthenticatedUser(user);
+    let verificationId = 0;
+    let disposed = false;
+
+    const verifyUser = async (user) => {
+      const currentVerificationId = ++verificationId;
+
+      if (!user || !navigator.onLine) {
+        setAuthenticatedUser(null);
+        setIsAuthLoading(false);
+        return;
+      }
+
+      setIsAuthLoading(true);
+
+      try {
+        await user.getIdToken(true);
+        if (!disposed && currentVerificationId === verificationId) {
+          setAuthenticatedUser(user);
+        }
+      } catch (error) {
+        if (!disposed && currentVerificationId === verificationId) {
+          console.error("Could not verify Firebase session", error);
+          setAuthenticatedUser(null);
+        }
+      } finally {
+        if (!disposed && currentVerificationId === verificationId) {
+          setIsAuthLoading(false);
+        }
+      }
+    };
+
+    const unsubscribe = onAuthStateChanged(auth, verifyUser, (error) => {
+      console.error("Could not read Firebase authentication state", error);
+      setAuthenticatedUser(null);
       setIsAuthLoading(false);
     });
 
-    return unsubscribe;
+    const handleOffline = () => {
+      verificationId += 1;
+      setAuthenticatedUser(null);
+      setIsAuthLoading(false);
+    };
+
+    const handleOnline = () => verifyUser(auth.currentUser);
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+
+    return () => {
+      disposed = true;
+      verificationId += 1;
+      unsubscribe();
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
   }, []);
 
   // Cache for the rtl

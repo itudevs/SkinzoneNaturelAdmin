@@ -11,6 +11,15 @@ export interface LoginUserDto {
   Name: string;
   Surname: string;
   ContactNumber: string;
+  Role: string;
+}
+
+export interface SaleListDto {
+  fullName: string;
+  email: string;
+  total: number;
+  date: string;
+  time: string;
 }
 
 export interface TreatmentCategoryDto {

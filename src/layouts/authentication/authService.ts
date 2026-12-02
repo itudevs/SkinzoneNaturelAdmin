@@ -11,3 +11,6 @@ export const getAuthToken = async () => {
 
   return await user.getIdToken();
 };
+
+export const isAdminRole = (role: string | null | undefined) =>
+  role?.toUpperCase().replace(/^ROLE_/, "") === "ADMIN";

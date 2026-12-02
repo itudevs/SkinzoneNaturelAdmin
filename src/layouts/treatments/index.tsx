@@ -24,8 +24,9 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
+import { LoginUserDto } from "Dtos";
 import { api } from "layouts/authentication/apiClient";
-import { getAuthToken } from "layouts/authentication/authService";
+import { getAuthToken, isAdminRole } from "layouts/authentication/authService";
 
 const getErrorMessage = (error, fallback) => (error instanceof Error ? error.message : fallback);
 
@@ -59,6 +60,10 @@ function Treatments() {
   const [categories, setCategories] = useState([]);
   const [treatments, setTreatments] = useState([]);
   const [categoryTreatments, setCategoryTreatments] = useState([]);
+  const [deactivatedTreatments, setDeactivatedTreatments] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showDeactivatedTreatments, setShowDeactivatedTreatments] = useState(false);
+  const [isLoadingDeactivatedTreatments, setIsLoadingDeactivatedTreatments] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedTreatment, setSelectedTreatment] = useState(null);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
@@ -105,6 +110,34 @@ function Treatments() {
     };
 
     loadCatalog();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadUserRole = async () => {
+      try {
+        const token = await getAuthToken();
+        const user = await api.get<LoginUserDto>("/user/user", token);
+
+        if (isMounted) {
+          setIsAdmin(isAdminRole(user.Role));
+        }
+      } catch (error) {
+        if (isMounted) {
+          setMessage({
+            color: "error",
+            text: getErrorMessage(error, "Could not verify your account role."),
+          });
+        }
+      }
+    };
+
+    loadUserRole();
 
     return () => {
       isMounted = false;
@@ -231,6 +264,10 @@ function Treatments() {
   };
 
   const saveCategory = async () => {
+    if (!isAdmin) {
+      return;
+    }
+
     const categoryName = newCategoryName.trim();
     if (!categoryName) {
       setMessage({ color: "error", text: "Enter a category name." });
@@ -309,6 +346,65 @@ function Treatments() {
     }
   };
 
+  const toggleDeactivatedTreatments = async () => {
+    if (!isAdmin) {
+      return;
+    }
+
+    if (showDeactivatedTreatments) {
+      setShowDeactivatedTreatments(false);
+      setSelectedCategory(null);
+      setSelectedTreatment(null);
+      return;
+    }
+
+    setIsLoadingDeactivatedTreatments(true);
+    try {
+      const token = await getAuthToken();
+      const inactiveTreatments = await api.get("/treatment/get/deactivated", token);
+
+      if (!Array.isArray(inactiveTreatments)) {
+        throw new Error("The deactivated treatments response was not a list.");
+      }
+
+      setDeactivatedTreatments(inactiveTreatments);
+      setSelectedCategory(null);
+      setSelectedTreatment(null);
+      setShowDeactivatedTreatments(true);
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: getErrorMessage(error, "Could not load deactivated treatments."),
+      });
+    } finally {
+      setIsLoadingDeactivatedTreatments(false);
+    }
+  };
+
+  const activateTreatment = async (treatment) => {
+    if (!isAdmin) {
+      return;
+    }
+
+    try {
+      const token = await getAuthToken();
+      const activated = await api.post(`/treatment/activate/${treatment.id}`, undefined, token);
+
+      if (!activated) {
+        throw new Error("The treatment could not be activated.");
+      }
+
+      setDeactivatedTreatments((current) => current.filter((item) => item.id !== treatment.id));
+      await refreshCatalog(token);
+      setMessage({ color: "success", text: `${treatment.name || "Treatment"} was restored.` });
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: getErrorMessage(error, `Could not restore ${treatment.name || "treatment"}.`),
+      });
+    }
+  };
+
   const visibleTreatments = categoryTreatments.filter((treatment) =>
     treatment.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -327,6 +423,23 @@ function Treatments() {
             catalog.
           </MDTypography>
         </MDBox>
+
+        {isAdmin && (
+          <MDBox mb={3}>
+            <MDButton
+              variant="outlined"
+              color="primary"
+              disabled={isLoadingDeactivatedTreatments}
+              onClick={toggleDeactivatedTreatments}
+            >
+              {isLoadingDeactivatedTreatments
+                ? "Loading..."
+                : showDeactivatedTreatments
+                ? "View active treatments"
+                : "View deactivated treatments"}
+            </MDButton>
+          </MDBox>
+        )}
 
         {message && (
           <MDBox mb={3}>
@@ -364,7 +477,7 @@ function Treatments() {
                     >
                       {isTreatmentDetailsSelected ? "Back to treatments" : "All categories"}
                     </MDButton>
-                  ) : (
+                  ) : isAdmin && !showDeactivatedTreatments ? (
                     <MDButton
                       variant="text"
                       color="primary"
@@ -372,13 +485,52 @@ function Treatments() {
                     >
                       Add category
                     </MDButton>
-                  )}
+                  ) : null}
                 </MDBox>
 
                 {isLoadingCatalog ? (
                   <MDTypography variant="body2" color="text">
                     Loading treatment categories...
                   </MDTypography>
+                ) : showDeactivatedTreatments ? (
+                  <MDBox>
+                    <MDTypography variant="h6" mb={2}>
+                      Deactivated Treatments
+                    </MDTypography>
+                    {deactivatedTreatments.length ? (
+                      deactivatedTreatments.map((treatment) => (
+                        <MDBox
+                          key={treatment.id}
+                          display="flex"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          py={1.5}
+                          sx={{ borderBottom: "1px solid", borderColor: "divider" }}
+                        >
+                          <MDBox>
+                            <MDTypography variant="button" fontWeight="medium" display="block">
+                              {treatment.name || "Unnamed treatment"}
+                            </MDTypography>
+                            <MDTypography variant="caption" color="text">
+                              Retail price: R{Number(treatment.retailPrice).toFixed(2)}
+                            </MDTypography>
+                          </MDBox>
+                          <IconButton
+                            size="small"
+                            color="success"
+                            aria-label={`Restore ${treatment.name || "treatment"}`}
+                            onClick={() => activateTreatment(treatment)}
+                          >
+                            <Icon fontSize="small">restore</Icon>
+                          </IconButton>
+                        </MDBox>
+                      ))
+                    ) : (
+                      <MDTypography variant="body2" color="text">
+                        No deactivated treatments found.
+                      </MDTypography>
+                    )}
+                  </MDBox>
                 ) : isTreatmentDetailsSelected ? (
                   <MDBox>
                     <MDTypography variant="h5" fontWeight="medium" mb={1}>

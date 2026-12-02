@@ -1,9 +1,8 @@
 // @ts-nocheck
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import Card from "@mui/material/Card";
-import Divider from "@mui/material/Divider";
 import FormControl from "@mui/material/FormControl";
 import Grid from "@mui/material/Grid";
 import Icon from "@mui/material/Icon";
@@ -21,88 +20,80 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
-import ComplexStatisticsCard from "examples/Cards/StatisticsCards/ComplexStatisticsCard";
-import ReportsBarChart from "examples/Charts/BarCharts/ReportsBarChart";
-import ReportsLineChart from "examples/Charts/LineCharts/ReportsLineChart";
-import DefaultDoughnutChart from "examples/Charts/DoughnutCharts/DefaultDoughnutChart";
+import {
+  deleteExpenditure,
+  getExpenditures,
+  saveExpenditure,
+} from "layouts/expenditures/expenditureApi";
 
 const categories = [
-  "Salaries and Wages",
-  "Rent and Utilities",
-  "Stock and Inventory",
-  "Transportation",
-  "Marketing and Advertising",
-  "Equipment and Maintenance",
-  "Software and Subscriptions",
-  "Operational Expenses",
-  "Other Expenses",
+  { value: "SALARIESANDWAGES", label: "Salaries and Wages" },
+  { value: "RENTANDUTILITIES", label: "Rent and Utilities" },
+  { value: "TRANSPORTATION", label: "Transportation" },
+  { value: "MARKETINGANDADVERTISING", label: "Marketing and Advertising" },
+  { value: "EQUIPMENTANDMAINTENANCE", label: "Equipment and Maintenance" },
+  { value: "SOFTWAREANDSUBSCRIPTIONS", label: "Software and Subscriptions" },
+  { value: "OPERATIONALEXPENSES", label: "Operational Expenses" },
+  { value: "OTHEREXPENSES", label: "Other Expenses" },
 ];
 
-const initialExpenses = [
-  {
-    expenseId: 1,
-    name: "Stock delivery",
-    quantity: 1,
-    price: 1800,
-    category: "Stock and Inventory",
-    paymentMethod: "EFT",
-    referenceNumber: "EXP-0001",
-    notes: "",
-    date: "2026-11-01",
-    dateRecorded: "2026-11-01",
-  },
-  {
-    expenseId: 2,
-    name: "Electricity",
-    quantity: 1,
-    price: 950,
-    category: "Rent and Utilities",
-    paymentMethod: "Card",
-    referenceNumber: "EXP-0002",
-    notes: "",
-    date: "2026-11-05",
-    dateRecorded: "2026-11-05",
-  },
-];
+const getCategoryLabel = (category) =>
+  categories.find((item) => item.value === category)?.label || category;
 
 function Expenditures() {
-  const [expenses, setExpenses] = useState(initialExpenses);
+  const [expenses, setExpenses] = useState([]);
+  const [isLoadingExpenses, setIsLoadingExpenses] = useState(true);
+  const [isSavingExpense, setIsSavingExpense] = useState(false);
+  const [deletingExpenseId, setDeletingExpenseId] = useState(null);
   const [form, setForm] = useState({
     name: "",
     quantity: 1,
     price: "",
     category: "",
     date: "",
-    paymentMethod: "",
-    referenceNumber: "",
-    notes: "",
   });
   const [categoryFilter, setCategoryFilter] = useState("All");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [datePreset, setDatePreset] = useState("This Month");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [amountMin, setAmountMin] = useState("");
-  const [amountMax, setAmountMax] = useState("");
-  const [report, setReport] = useState(null);
   const [message, setMessage] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadExpenseList = async () => {
+      try {
+        const expenditureList = await getExpenditures();
+        if (isMounted) {
+          setExpenses(expenditureList);
+        }
+      } catch (error) {
+        if (isMounted) {
+          setMessage({
+            color: "error",
+            text: error instanceof Error ? error.message : "Could not load expenditures.",
+          });
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingExpenses(false);
+        }
+      }
+    };
+
+    loadExpenseList();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const updateForm = (field) => (event) =>
     setForm((current) => ({ ...current, [field]: event.target.value }));
 
-  const addExpense = (event) => {
+  const addExpense = async (event) => {
     event.preventDefault();
     const quantity = Number(form.quantity);
     const price = Number(form.price);
 
-    if (
-      !form.name.trim() ||
-      !form.category ||
-      !form.date ||
-      !form.price ||
-      !form.paymentMethod ||
-      !form.referenceNumber.trim()
-    ) {
+    if (!form.name.trim() || !form.category || !form.date || form.price === "") {
       setMessage({ color: "error", text: "Complete all expenditure details." });
       return;
     }
@@ -112,59 +103,69 @@ function Expenditures() {
       return;
     }
 
-    setExpenses((current) => [
-      ...current,
-      {
-        expenseId: Date.now(),
+    setIsSavingExpense(true);
+    setMessage(null);
+
+    try {
+      await saveExpenditure({
         name: form.name.trim(),
         quantity,
         price,
         category: form.category,
-        paymentMethod: form.paymentMethod,
-        referenceNumber: form.referenceNumber.trim(),
-        notes: form.notes.trim(),
         date: form.date,
-        dateRecorded: new Date().toISOString().slice(0, 10),
-      },
-    ]);
-    setForm({
-      name: "",
-      quantity: 1,
-      price: "",
-      category: "",
-      date: "",
-      paymentMethod: "",
-      referenceNumber: "",
-      notes: "",
-    });
-    setMessage({ color: "success", text: "Expenditure recorded successfully." });
+      });
+
+      setForm({
+        name: "",
+        quantity: 1,
+        price: "",
+        category: "",
+        date: "",
+      });
+
+      try {
+        setExpenses(await getExpenditures());
+        setMessage({ color: "success", text: "Expenditure recorded successfully." });
+      } catch (error) {
+        setMessage({
+          color: "error",
+          text: `Expenditure was saved, but the list could not be refreshed: ${
+            error instanceof Error ? error.message : "Unknown error."
+          }`,
+        });
+      }
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not save the expenditure.",
+      });
+    } finally {
+      setIsSavingExpense(false);
+    }
   };
 
-  const removeExpense = (expense) => {
-    setExpenses((current) => current.filter((item) => item.expenseId !== expense.expenseId));
-    setMessage({ color: "success", text: "Expenditure removed successfully." });
+  const removeExpense = async (expense) => {
+    setDeletingExpenseId(expense.id);
+    setMessage(null);
+
+    try {
+      await deleteExpenditure(expense.id);
+      setExpenses((current) => current.filter((item) => item.id !== expense.id));
+      setMessage({ color: "success", text: "Expenditure removed successfully." });
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: error instanceof Error ? error.message : "Could not remove the expenditure.",
+      });
+    } finally {
+      setDeletingExpenseId(null);
+    }
   };
 
   const getFilteredExpenses = () =>
     expenses.filter((expense) => {
-      const matchesCategory = categoryFilter === "All" || expense.category === categoryFilter;
-      const matchesStart = !startDate || expense.date >= startDate;
-      const matchesEnd = !endDate || expense.date <= endDate;
-      return matchesCategory && matchesStart && matchesEnd;
+      return categoryFilter === "All" || expense.category === categoryFilter;
     });
-
-  const generateReport = () => {
-    if (startDate && endDate && startDate > endDate) {
-      setMessage({ color: "error", text: "The start date must be before the end date." });
-      return;
-    }
-
-    setReport(getFilteredExpenses());
-    setMessage({ color: "success", text: "Expenditure report generated successfully." });
-  };
-
-  const calculateTotal = () =>
-    getFilteredExpenses().reduce((total, expense) => total + expense.quantity * expense.price, 0);
 
   return (
     <DashboardLayout>
@@ -175,7 +176,7 @@ function Expenditures() {
             Expenditures
           </MDTypography>
           <MDTypography variant="body2" color="text">
-            Record expenses, remove expenses, and generate expenditure reports.
+            Record and review expenditures.
           </MDTypography>
         </MDBox>
 
@@ -205,45 +206,57 @@ function Expenditures() {
                     >
                       <MenuItem value="All">All categories</MenuItem>
                       {categories.map((category) => (
-                        <MenuItem value={category} key={category}>
-                          {category}
+                        <MenuItem value={category.value} key={category.value}>
+                          {category.label}
                         </MenuItem>
                       ))}
                     </Select>
                   </FormControl>
                 </MDBox>
-                {expenses.map((expense) => (
-                  <MDBox
-                    key={expense.expenseId}
-                    display="flex"
-                    justifyContent="space-between"
-                    alignItems="center"
-                    py={1.5}
-                    sx={{ borderBottom: "1px solid", borderColor: "divider" }}
-                  >
-                    <MDBox>
-                      <MDTypography variant="button" display="block" fontWeight="medium">
-                        {expense.name}
-                      </MDTypography>
-                      <MDTypography variant="caption" color="text">
-                        {expense.category} | {expense.date} | Quantity: {expense.quantity}
-                      </MDTypography>
+                {isLoadingExpenses ? (
+                  <MDTypography variant="body2" color="text">
+                    Loading expenditures...
+                  </MDTypography>
+                ) : getFilteredExpenses().length ? (
+                  getFilteredExpenses().map((expense) => (
+                    <MDBox
+                      key={expense.id}
+                      display="flex"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      py={1.5}
+                      sx={{ borderBottom: "1px solid", borderColor: "divider" }}
+                    >
+                      <MDBox>
+                        <MDTypography variant="button" display="block" fontWeight="medium">
+                          {expense.name}
+                        </MDTypography>
+                        <MDTypography variant="caption" color="text">
+                          {getCategoryLabel(expense.category)} | {expense.date} | Quantity:{" "}
+                          {expense.quantity}
+                        </MDTypography>
+                      </MDBox>
+                      <MDBox display="flex" alignItems="center">
+                        <MDTypography variant="button" mr={1}>
+                          R{(expense.quantity * expense.price).toFixed(2)}
+                        </MDTypography>
+                        <IconButton
+                          color="error"
+                          size="small"
+                          aria-label={`Remove ${expense.name}`}
+                          disabled={deletingExpenseId === expense.id}
+                          onClick={() => removeExpense(expense)}
+                        >
+                          <Icon fontSize="small">delete</Icon>
+                        </IconButton>
+                      </MDBox>
                     </MDBox>
-                    <MDBox display="flex" alignItems="center">
-                      <MDTypography variant="button" mr={1}>
-                        R{(expense.quantity * expense.price).toFixed(2)}
-                      </MDTypography>
-                      <IconButton
-                        color="error"
-                        size="small"
-                        aria-label={`Remove ${expense.name}`}
-                        onClick={() => removeExpense(expense)}
-                      >
-                        <Icon fontSize="small">delete</Icon>
-                      </IconButton>
-                    </MDBox>
-                  </MDBox>
-                ))}
+                  ))
+                ) : (
+                  <MDTypography variant="body2" color="text">
+                    No expenditures found.
+                  </MDTypography>
+                )}
               </MDBox>
             </Card>
           </Grid>
@@ -303,73 +316,23 @@ function Expenditures() {
                         sx={{ minHeight: 56 }}
                       >
                         {categories.map((category) => (
-                          <MenuItem value={category} key={category}>
-                            {category}
+                          <MenuItem value={category.value} key={category.value}>
+                            {category.label}
                           </MenuItem>
                         ))}
                       </Select>
                     </FormControl>
                   </MDBox>
-                  <MDButton type="submit" variant="gradient" color="primary" fullWidth>
-                    Record Expenditure
+                  <MDButton
+                    type="submit"
+                    variant="gradient"
+                    color="primary"
+                    fullWidth
+                    disabled={isSavingExpense}
+                  >
+                    {isSavingExpense ? "Saving..." : "Record Expenditure"}
                   </MDButton>
                 </MDBox>
-              </MDBox>
-            </Card>
-
-            <Card sx={{ mt: 3 }}>
-              <MDBox p={3}>
-                <MDTypography variant="h6" mb={2}>
-                  Expenditure Report
-                </MDTypography>
-                <Grid container spacing={2} mb={2}>
-                  <Grid item xs={12} sm={6}>
-                    <MDInput
-                      type="date"
-                      label="Start date"
-                      value={startDate}
-                      onChange={(event) => setStartDate(event.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <MDInput
-                      type="date"
-                      label="End date"
-                      value={endDate}
-                      onChange={(event) => setEndDate(event.target.value)}
-                      InputLabelProps={{ shrink: true }}
-                      fullWidth
-                    />
-                  </Grid>
-                </Grid>
-                <MDButton variant="gradient" color="primary" fullWidth onClick={generateReport}>
-                  Generate Expenditure Report
-                </MDButton>
-                <MDButton
-                  variant="text"
-                  color="dark"
-                  fullWidth
-                  onClick={() =>
-                    setMessage({ color: "success", text: `Total: R${calculateTotal().toFixed(2)}` })
-                  }
-                >
-                  Calculate Expenditure Total
-                </MDButton>
-                {report && (
-                  <MDBox mt={2}>
-                    <MDTypography variant="button" display="block" mb={1}>
-                      Report total: R
-                      {report
-                        .reduce((total, expense) => total + expense.quantity * expense.price, 0)
-                        .toFixed(2)}
-                    </MDTypography>
-                    <MDTypography variant="caption" color="text">
-                      {report.length} expenditure(s) found.
-                    </MDTypography>
-                  </MDBox>
-                )}
               </MDBox>
             </Card>
           </Grid>

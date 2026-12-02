@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Card from "@mui/material/Card";
 import FormControl from "@mui/material/FormControl";
 import Grid from "@mui/material/Grid";
+import Icon from "@mui/material/Icon";
 import InputLabel from "@mui/material/InputLabel";
 import ListSubheader from "@mui/material/ListSubheader";
 import MenuItem from "@mui/material/MenuItem";
@@ -19,17 +20,30 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
+import MDPagination from "components/MDPagination";
+import { SaleListDto } from "Dtos";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
 import { createClient, getClientDisplayName, getClients } from "layouts/clients/clientApi";
 import ClientConsultationForm from "layouts/clients/ClientConsultationForm";
 import { markClientConsultationSynced, saveClientConsultation } from "layouts/clients/clientStore";
 
-const SALES_STORAGE_KEY = "skinzone-sales";
+const SALES_LIST_ENDPOINT = "/sale/sales";
 const TREATMENT_LIST_ENDPOINT = "/sale/treatments";
 const PRODUCT_LIST_ENDPOINT = "/sale/products";
 const SAVE_SALE_ENDPOINT = "/sale/save/sale";
 const SAVE_FORM_ENDPOINT = "/sale/save/form";
+const SALES_PAGE_SIZES = [5, 10, 15, 20, 25];
+
+const getSalesList = async (token) => {
+  const salesList = await api.get<Array<SaleListDto>>(SALES_LIST_ENDPOINT, token);
+
+  if (!Array.isArray(salesList)) {
+    throw new Error("The sales response was not a list.");
+  }
+
+  return salesList;
+};
 
 function Sales() {
   const [treatments, setTreatments] = useState([]);
@@ -39,7 +53,11 @@ function Sales() {
   const [isSavingSale, setIsSavingSale] = useState(false);
   const [consultationClient, setConsultationClient] = useState(null);
   const [sales, setSales] = useState([]);
-  const [isSalesLoaded, setIsSalesLoaded] = useState(false);
+  const [isLoadingSales, setIsLoadingSales] = useState(true);
+  const [salesStartDate, setSalesStartDate] = useState("");
+  const [salesEndDate, setSalesEndDate] = useState("");
+  const [salesPageSize, setSalesPageSize] = useState(10);
+  const [salesPage, setSalesPage] = useState(0);
   const [saleForm, setSaleForm] = useState({
     clientId: "",
     treatmentIds: [],
@@ -55,10 +73,6 @@ function Sales() {
   });
   const [showAddClient, setShowAddClient] = useState(false);
   const [message, setMessage] = useState(null);
-  const [report, setReport] = useState(null);
-  const [reportRange, setReportRange] = useState("30-days");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
   const [treatmentSearch, setTreatmentSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
 
@@ -97,20 +111,9 @@ function Sales() {
 
     const loadData = async () => {
       try {
-        const storedSales = localStorage.getItem(SALES_STORAGE_KEY);
-        const savedSales = storedSales ? JSON.parse(storedSales) : [];
-
-        if (!Array.isArray(savedSales)) {
-          throw new Error("Saved sales data is not in the expected format.");
-        }
-
-        if (isMounted) {
-          setSales(savedSales);
-          setIsSalesLoaded(true);
-        }
-
         const token = await getAuthToken();
-        const [treatmentList, productList] = await Promise.all([
+        const [salesList, treatmentList, productList] = await Promise.all([
+          getSalesList(token),
           api.get(TREATMENT_LIST_ENDPOINT, token),
           api.get(PRODUCT_LIST_ENDPOINT, token),
         ]);
@@ -124,6 +127,7 @@ function Sales() {
         }
 
         if (isMounted) {
+          setSales(salesList);
           setTreatments(availableTreatments);
           setProducts(availableProducts);
         }
@@ -134,6 +138,10 @@ function Sales() {
             text: error instanceof Error ? error.message : "Could not load sales data.",
           });
         }
+      } finally {
+        if (isMounted) {
+          setIsLoadingSales(false);
+        }
       }
     };
 
@@ -142,21 +150,6 @@ function Sales() {
       isMounted = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!isSalesLoaded) {
-      return;
-    }
-
-    try {
-      localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(sales));
-    } catch (error) {
-      setMessage({
-        color: "error",
-        text: error instanceof Error ? error.message : "Could not save sales data.",
-      });
-    }
-  }, [isSalesLoaded, sales]);
 
   const selectedTreatments = treatments.filter((item) => saleForm.treatmentIds.includes(item.id));
   const selectedProducts = products.filter((item) => saleForm.productIds.includes(item.id));
@@ -170,6 +163,25 @@ function Sales() {
     setSaleForm((current) => ({ ...current, [field]: event.target.value }));
 
   const selectedClient = clients.find((client) => client.id === Number(saleForm.clientId));
+  const isSalesDateRangeValid = !salesStartDate || !salesEndDate || salesStartDate <= salesEndDate;
+  const filteredSales = sales
+    .slice()
+    .sort((saleA, saleB) =>
+      `${saleB.date}T${saleB.time}`.localeCompare(`${saleA.date}T${saleA.time}`)
+    )
+    .filter(
+      (sale) =>
+        isSalesDateRangeValid &&
+        (!salesStartDate || sale.date >= salesStartDate) &&
+        (!salesEndDate || sale.date <= salesEndDate)
+    );
+  const salesPageCount = Math.ceil(filteredSales.length / salesPageSize);
+  const paginatedSales = filteredSales.slice(
+    salesPage * salesPageSize,
+    (salesPage + 1) * salesPageSize
+  );
+  const salesStartEntry = filteredSales.length ? salesPage * salesPageSize + 1 : 0;
+  const salesEndEntry = Math.min((salesPage + 1) * salesPageSize, filteredSales.length);
 
   const saveConsultation = (answers) => {
     const now = new Date();
@@ -284,31 +296,6 @@ function Sales() {
       return;
     }
 
-    const transactionDate = new Date().toISOString();
-    const sale = {
-      saleId: Date.now(),
-      clientId: client.id,
-      clientName: client.name,
-      items: [
-        ...selectedTreatments.map((item) => ({
-          itemId: item.id,
-          name: item.name,
-          type: "Treatment",
-          amount: Number(item.price),
-        })),
-        ...selectedProducts.map((item) => ({
-          itemId: item.id,
-          name: item.name,
-          type: "Product",
-          amount: Number(item.price) * productQuantity,
-        })),
-      ],
-      itemName: selectedItems.map((item) => item.name).join(", "),
-      quantity: productQuantity,
-      total,
-      transactionDate,
-    };
-
     setIsSavingSale(true);
     try {
       const token = await getAuthToken();
@@ -329,7 +316,15 @@ function Sales() {
         },
         token
       );
-      setSales((current) => [...current, sale]);
+      let salesRefreshError = null;
+      try {
+        setSales(await getSalesList(token));
+      } catch (error) {
+        salesRefreshError =
+          error instanceof Error ? error.message : "The sales list could not be refreshed.";
+      }
+
+      setSalesPage(0);
       setSaleForm({
         clientId: "",
         treatmentIds: [],
@@ -348,11 +343,14 @@ function Sales() {
         if (updatedClients !== clients) {
           setClients(updatedClients);
         }
+        const saveMessage = pendingForms.length
+          ? "Sale and consultation form saved successfully."
+          : "Sale saved successfully.";
         setMessage({
-          color: "success",
-          text: pendingForms.length
-            ? "Sale and consultation form saved successfully."
-            : "Sale saved successfully.",
+          color: salesRefreshError ? "warning" : "success",
+          text: `${saveMessage}${
+            salesRefreshError ? ` The sales list could not be refreshed: ${salesRefreshError}` : ""
+          }`,
         });
       } catch (error) {
         if (updatedClients !== clients) {
@@ -362,6 +360,8 @@ function Sales() {
           color: "warning",
           text: `Sale saved, but consultation form sync did not finish. The form remains saved locally and may be sent again: ${
             error instanceof Error ? error.message : "Unknown error."
+          }${
+            salesRefreshError ? ` The sales list could not be refreshed: ${salesRefreshError}` : ""
           }`,
         });
       }
@@ -375,44 +375,6 @@ function Sales() {
     }
   };
 
-  const generateReport = () => {
-    let reportSales;
-    let reportDescription;
-
-    if (reportRange === "30-days") {
-      const cutoff = new Date();
-      cutoff.setDate(cutoff.getDate() - 30);
-      reportSales = sales.filter((sale) => new Date(sale.transactionDate) >= cutoff);
-      reportDescription = "previous 30 days";
-    } else {
-      if (!startDate || !endDate) {
-        setMessage({ color: "error", text: "Select both a start date and an end date." });
-        return;
-      }
-
-      if (new Date(startDate) > new Date(endDate)) {
-        setMessage({ color: "error", text: "The start date must be before the end date." });
-        return;
-      }
-
-      reportSales = sales.filter((sale) => {
-        const date = new Date(sale.transactionDate);
-        const saleDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(
-          2,
-          "0"
-        )}-${String(date.getDate()).padStart(2, "0")}`;
-        return saleDate >= startDate && saleDate <= endDate;
-      });
-      reportDescription = `${startDate} to ${endDate}`;
-    }
-
-    setReport(reportSales);
-    setMessage({
-      color: "success",
-      text: `Report generated for ${reportDescription}: ${reportSales.length} sale(s).`,
-    });
-  };
-
   return (
     <DashboardLayout>
       <DashboardNavbar />
@@ -422,7 +384,7 @@ function Sales() {
             Manage Sales
           </MDTypography>
           <MDTypography variant="body2" color="text">
-            Record a sale, select a treatment or product, and generate a 30-day report.
+            Record sales and review completed transactions.
           </MDTypography>
         </MDBox>
 
@@ -670,77 +632,122 @@ function Sales() {
             <Card>
               <MDBox p={3}>
                 <MDTypography variant="h6" mb={2}>
-                  Sales Report
+                  Sales List
                 </MDTypography>
-                <MDTypography variant="body2" color="text" mb={3}>
-                  Generate a report for the previous 30 days or choose a custom date range.
-                </MDTypography>
-                <MDBox mb={2}>
-                  <FormControl fullWidth>
-                    <InputLabel shrink>Report period</InputLabel>
-                    <Select
-                      value={reportRange}
-                      label="Report period"
+                <Grid container spacing={2} mb={2}>
+                  <Grid item xs={12} sm={6}>
+                    <MDInput
+                      type="date"
+                      label="From date"
+                      value={salesStartDate}
                       onChange={(event) => {
-                        setReportRange(event.target.value);
-                        setReport(null);
+                        setSalesStartDate(event.target.value);
+                        setSalesPage(0);
                       }}
-                      sx={{ minHeight: 56 }}
-                    >
-                      <MenuItem value="30-days">Previous 30 days</MenuItem>
-                      <MenuItem value="custom">Custom date range</MenuItem>
-                    </Select>
-                  </FormControl>
-                </MDBox>
-                {reportRange === "custom" && (
-                  <Grid container spacing={2} mb={2}>
-                    <Grid item xs={12} sm={6}>
-                      <MDInput
-                        type="date"
-                        label="Start date"
-                        value={startDate}
-                        onChange={(event) => setStartDate(event.target.value)}
-                        InputLabelProps={{ shrink: true }}
-                        fullWidth
-                      />
-                    </Grid>
-                    <Grid item xs={12} sm={6}>
-                      <MDInput
-                        type="date"
-                        label="End date"
-                        value={endDate}
-                        onChange={(event) => setEndDate(event.target.value)}
-                        InputLabelProps={{ shrink: true }}
-                        fullWidth
-                      />
-                    </Grid>
+                      InputLabelProps={{ shrink: true }}
+                      fullWidth
+                    />
                   </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <MDInput
+                      type="date"
+                      label="To date"
+                      value={salesEndDate}
+                      onChange={(event) => {
+                        setSalesEndDate(event.target.value);
+                        setSalesPage(0);
+                      }}
+                      InputLabelProps={{ shrink: true }}
+                      fullWidth
+                    />
+                  </Grid>
+                </Grid>
+                <FormControl fullWidth sx={{ mb: 2 }}>
+                  <InputLabel shrink>Sales per page</InputLabel>
+                  <Select
+                    value={salesPageSize}
+                    label="Sales per page"
+                    onChange={(event) => {
+                      setSalesPageSize(Number(event.target.value));
+                      setSalesPage(0);
+                    }}
+                    sx={{ minHeight: 56 }}
+                  >
+                    {SALES_PAGE_SIZES.map((pageSize) => (
+                      <MenuItem value={pageSize} key={pageSize}>
+                        {pageSize}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                {isLoadingSales ? (
+                  <MDTypography variant="body2" color="text">
+                    Loading sales...
+                  </MDTypography>
+                ) : !isSalesDateRangeValid ? (
+                  <MDTypography variant="body2" color="error">
+                    The start date must be on or before the end date.
+                  </MDTypography>
+                ) : filteredSales.length ? (
+                  <MDBox sx={{ maxHeight: 620, overflowY: "auto" }}>
+                    {paginatedSales.map((sale, index) => (
+                      <MDBox
+                        key={`${sale.email}-${sale.date}-${sale.time}-${index}`}
+                        py={1.5}
+                        sx={{ borderBottom: "1px solid", borderColor: "divider" }}
+                      >
+                        <MDTypography variant="button" display="block">
+                          {sale.fullName}
+                        </MDTypography>
+                        <MDTypography variant="caption" color="text" display="block">
+                          {sale.email}
+                        </MDTypography>
+                        <MDTypography variant="caption" color="text">
+                          {sale.date} {sale.time} | R{Number(sale.total).toFixed(2)}
+                        </MDTypography>
+                      </MDBox>
+                    ))}
+                  </MDBox>
+                ) : (
+                  <MDTypography variant="body2" color="text">
+                    No sales found for the selected dates.
+                  </MDTypography>
                 )}
-                <MDButton variant="gradient" color="primary" fullWidth onClick={generateReport}>
-                  Generate Report
-                </MDButton>
-                {report && (
-                  <MDBox mt={3}>
-                    {report.length ? (
-                      report.map((sale) => (
-                        <MDBox
-                          key={sale.saleId}
-                          py={1.5}
-                          sx={{ borderBottom: "1px solid", borderColor: "divider" }}
-                        >
-                          <MDTypography variant="button" display="block">
-                            {sale.clientName} - {sale.itemName}
-                          </MDTypography>
-                          <MDTypography variant="caption" color="text">
-                            {new Date(sale.transactionDate).toLocaleString()} | R
-                            {sale.total.toFixed(2)}
-                          </MDTypography>
-                        </MDBox>
-                      ))
-                    ) : (
-                      <MDTypography variant="body2" color="text">
-                        No sales recorded in the previous 30 days.
-                      </MDTypography>
+                {!isLoadingSales && isSalesDateRangeValid && filteredSales.length > 0 && (
+                  <MDBox
+                    display="flex"
+                    flexDirection={{ xs: "column", sm: "row" }}
+                    justifyContent="space-between"
+                    alignItems={{ xs: "flex-start", sm: "center" }}
+                    mt={2}
+                  >
+                    <MDTypography variant="caption" color="text" mb={{ xs: 2, sm: 0 }}>
+                      Showing {salesStartEntry} to {salesEndEntry} of {filteredSales.length} sales
+                      {salesPageCount > 1 && ` | Page ${salesPage + 1} of ${salesPageCount}`}
+                    </MDTypography>
+                    {salesPageCount > 1 && (
+                      <MDPagination variant="gradient" color="info">
+                        {salesPage > 0 && (
+                          <MDPagination item onClick={() => setSalesPage((current) => current - 1)}>
+                            <Icon sx={{ fontWeight: "bold" }}>chevron_left</Icon>
+                          </MDPagination>
+                        )}
+                        {Array.from({ length: salesPageCount }, (_, index) => (
+                          <MDPagination
+                            item
+                            key={index}
+                            active={salesPage === index}
+                            onClick={() => setSalesPage(index)}
+                          >
+                            {index + 1}
+                          </MDPagination>
+                        ))}
+                        {salesPage < salesPageCount - 1 && (
+                          <MDPagination item onClick={() => setSalesPage((current) => current + 1)}>
+                            <Icon sx={{ fontWeight: "bold" }}>chevron_right</Icon>
+                          </MDPagination>
+                        )}
+                      </MDPagination>
                     )}
                   </MDBox>
                 )}

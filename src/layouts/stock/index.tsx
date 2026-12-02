@@ -24,8 +24,9 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
+import { LoginUserDto } from "Dtos";
 import { api } from "layouts/authentication/apiClient";
-import { getAuthToken } from "layouts/authentication/authService";
+import { getAuthToken, isAdminRole } from "layouts/authentication/authService";
 
 const getErrorMessage = (error, fallback) => (error instanceof Error ? error.message : fallback);
 const formatProductPrice = (price) => {
@@ -41,6 +42,10 @@ const ADD_CATEGORY = "__add_category";
 
 function Stock() {
   const [stockItems, setStockItems] = useState([]);
+  const [deactivatedStockItems, setDeactivatedStockItems] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showDeactivatedStock, setShowDeactivatedStock] = useState(false);
+  const [isLoadingDeactivatedStock, setIsLoadingDeactivatedStock] = useState(false);
   const [isLoadingStock, setIsLoadingStock] = useState(true);
   const [stockLoadError, setStockLoadError] = useState(false);
   const [categories, setCategories] = useState([]);
@@ -100,6 +105,34 @@ function Stock() {
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
+
+    const loadUserRole = async () => {
+      try {
+        const token = await getAuthToken();
+        const user = await api.get<LoginUserDto>("/user/user", token);
+
+        if (isMounted) {
+          setIsAdmin(isAdminRole(user.Role));
+        }
+      } catch (error) {
+        if (isMounted) {
+          setMessage({
+            color: "error",
+            text: getErrorMessage(error, "Could not verify your account role."),
+          });
+        }
+      }
+    };
+
+    loadUserRole();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const loadCategories = async () => {
       try {
         const token = await getAuthToken();
@@ -129,12 +162,20 @@ function Stock() {
     setForm((current) => ({ ...current, [field]: event.target.value }));
 
   const openAddCategoryDialog = (target) => {
+    if (!isAdmin) {
+      return;
+    }
+
     setCategoryTarget(target);
     setNewCategoryName("");
     setCategoryDialogOpen(true);
   };
 
   const addCategory = async () => {
+    if (!isAdmin) {
+      return;
+    }
+
     const categoryName = newCategoryName.trim();
 
     if (!categoryName) {
@@ -178,6 +219,9 @@ function Stock() {
 
   const addStockItem = async (event) => {
     event.preventDefault();
+    if (editingItemId && !isAdmin) {
+      return;
+    }
 
     if (
       !form.name.trim() ||
@@ -254,6 +298,10 @@ function Stock() {
   };
 
   const editStockItem = (item) => {
+    if (!isAdmin) {
+      return;
+    }
+
     setEditingItemId(item.id);
     setForm({
       name: item.name ?? "",
@@ -332,6 +380,61 @@ function Stock() {
     }
   };
 
+  const toggleDeactivatedStock = async () => {
+    if (!isAdmin) {
+      return;
+    }
+
+    if (showDeactivatedStock) {
+      setShowDeactivatedStock(false);
+      return;
+    }
+
+    setIsLoadingDeactivatedStock(true);
+    try {
+      const token = await getAuthToken();
+      const products = await api.get("/stock/get/deactivated", token);
+
+      if (!Array.isArray(products)) {
+        throw new Error("The deactivated stock response was not a list.");
+      }
+
+      setDeactivatedStockItems(products);
+      setShowDeactivatedStock(true);
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: getErrorMessage(error, "Could not load deactivated products."),
+      });
+    } finally {
+      setIsLoadingDeactivatedStock(false);
+    }
+  };
+
+  const activateStockItem = async (item) => {
+    if (!isAdmin) {
+      return;
+    }
+
+    try {
+      const token = await getAuthToken();
+      const activated = await api.post(`/stock/activate/${item.id}`, undefined, token);
+
+      if (!activated) {
+        throw new Error("The stock item could not be activated.");
+      }
+
+      setDeactivatedStockItems((current) => current.filter((product) => product.id !== item.id));
+      setStockItems((current) => [...current.filter((product) => product.id !== item.id), item]);
+      setMessage({ color: "success", text: `${item.name || "Product"} was restored.` });
+    } catch (error) {
+      setMessage({
+        color: "error",
+        text: getErrorMessage(error, `Could not restore ${item.name || "product"}.`),
+      });
+    }
+  };
+
   return (
     <DashboardLayout>
       <DashboardNavbar />
@@ -357,9 +460,23 @@ function Stock() {
           <Grid item xs={12} lg={7}>
             <Card>
               <MDBox p={3}>
-                <MDTypography variant="h6" mb={2}>
-                  Stock Products
-                </MDTypography>
+                <MDBox display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                  <MDTypography variant="h6">Stock Products</MDTypography>
+                  {isAdmin && (
+                    <MDButton
+                      variant="text"
+                      color="primary"
+                      disabled={isLoadingDeactivatedStock}
+                      onClick={toggleDeactivatedStock}
+                    >
+                      {isLoadingDeactivatedStock
+                        ? "Loading..."
+                        : showDeactivatedStock
+                        ? "Hide deactivated"
+                        : "View deactivated"}
+                    </MDButton>
+                  )}
+                </MDBox>
                 <MDBox mb={2}>
                   <MDInput
                     label="Search stock item"
@@ -389,12 +506,14 @@ function Stock() {
                           {category}
                         </MenuItem>
                       ))}
-                      <MenuItem value={ADD_CATEGORY}>
-                        <Icon fontSize="small" sx={{ mr: 1 }}>
-                          add
-                        </Icon>
-                        Add category
-                      </MenuItem>
+                      {isAdmin && (
+                        <MenuItem value={ADD_CATEGORY}>
+                          <Icon fontSize="small" sx={{ mr: 1 }}>
+                            add
+                          </Icon>
+                          Add category
+                        </MenuItem>
+                      )}
                     </Select>
                   </FormControl>
                 </MDBox>
@@ -433,14 +552,6 @@ function Stock() {
                           </MDTypography>
                           <IconButton
                             size="small"
-                            color="primary"
-                            aria-label={`Edit ${item.name || "product"}`}
-                            onClick={() => editStockItem(item)}
-                          >
-                            <Icon fontSize="small">edit</Icon>
-                          </IconButton>
-                          <IconButton
-                            size="small"
                             color="success"
                             aria-label={`Add stock for ${item.name || "product"}`}
                             onClick={() => {
@@ -450,6 +561,16 @@ function Stock() {
                           >
                             <Icon fontSize="small">add</Icon>
                           </IconButton>
+                          {isAdmin && (
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              aria-label={`Edit ${item.name || "product"}`}
+                              onClick={() => editStockItem(item)}
+                            >
+                              <Icon fontSize="small">edit</Icon>
+                            </IconButton>
+                          )}
                           <IconButton
                             size="small"
                             color="error"
@@ -467,6 +588,52 @@ function Stock() {
                     </MDTypography>
                   )}
                 </MDBox>
+                {isAdmin && showDeactivatedStock && (
+                  <MDBox mt={3}>
+                    <MDTypography variant="h6" mb={1}>
+                      Deactivated Products
+                    </MDTypography>
+                    {deactivatedStockItems.length ? (
+                      deactivatedStockItems.map((item) => (
+                        <MDBox
+                          key={item.id}
+                          display="flex"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          py={1.5}
+                          sx={{ borderBottom: "1px solid", borderColor: "divider" }}
+                        >
+                          <MDBox>
+                            <MDTypography variant="button" fontWeight="medium" display="block">
+                              {item.name || "Unnamed product"}
+                            </MDTypography>
+                            <MDTypography variant="caption" color="text">
+                              {item.category || "Uncategorized"} | Available:{" "}
+                              {item.amountAvailable ?? "N/A"}
+                            </MDTypography>
+                          </MDBox>
+                          <MDBox display="flex" alignItems="center">
+                            <MDTypography variant="button" fontWeight="medium" mr={1}>
+                              {formatProductPrice(item.retailPrice ?? item.clinicalPrice)}
+                            </MDTypography>
+                            <IconButton
+                              size="small"
+                              color="success"
+                              aria-label={`Restore ${item.name || "product"}`}
+                              onClick={() => activateStockItem(item)}
+                            >
+                              <Icon fontSize="small">restore</Icon>
+                            </IconButton>
+                          </MDBox>
+                        </MDBox>
+                      ))
+                    ) : (
+                      <MDTypography variant="body2" color="text">
+                        No deactivated products found.
+                      </MDTypography>
+                    )}
+                  </MDBox>
+                )}
               </MDBox>
             </Card>
           </Grid>
