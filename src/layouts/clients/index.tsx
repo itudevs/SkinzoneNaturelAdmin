@@ -370,10 +370,6 @@ function Clients() {
 
       const forms = await Promise.all(
         selectedConsultations.map(async (summary) => {
-          if (summary.localForm) {
-            return summary.localForm;
-          }
-
           return normalizeClientForm(summary.id, await getClientForm(summary.id), summary);
         })
       );
@@ -393,11 +389,6 @@ function Clients() {
   };
 
   const openConsultationForm = async (summary) => {
-    if (summary.localForm) {
-      setSelectedConsultation(summary.localForm);
-      return;
-    }
-
     setIsLoadingConsultation(true);
     setMessage(null);
     try {
@@ -413,21 +404,12 @@ function Clients() {
     }
   };
 
-  const selectedConsultations = [
-    ...clientForms.map((form) => ({ ...form, source: "api" })),
-    ...(selectedClient?.consultationForms || []).map((form) => ({
-      id: form.id,
-      date: form.consultationDate || form.createdAt?.slice(0, 10) || "",
-      time: form.createdAt ? new Date(form.createdAt).toLocaleTimeString() : "",
-      source: "local",
-      localForm: form,
-    })),
-  ].sort(
+  const selectedConsultations = Array.from(
+    new Map(clientForms.map((form) => [form.id, form])).values()
+  ).sort(
     (first, second) =>
-      new Date(
-        second.localForm?.createdAt || `${second.date}T${second.time || "00:00:00"}`
-      ).getTime() -
-      new Date(first.localForm?.createdAt || `${first.date}T${first.time || "00:00:00"}`).getTime()
+      new Date(`${second.date}T${second.time || "00:00:00"}`).getTime() -
+      new Date(`${first.date}T${first.time || "00:00:00"}`).getTime()
   );
 
   return (

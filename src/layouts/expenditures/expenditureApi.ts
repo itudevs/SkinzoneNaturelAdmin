@@ -34,6 +34,10 @@ export const getExpenditures = async (): Promise<ExpenditureDto[]> => {
     throw new Error("The expenditures response was not a list.");
   }
 
+  if (expenditures.some((expenditure) => !expenditure || !Number.isInteger(expenditure.id))) {
+    throw new Error("The expenditures response contained an item without a valid ID.");
+  }
+
   return expenditures;
 };
 

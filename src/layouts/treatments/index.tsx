@@ -40,6 +40,10 @@ const getTreatmentCatalog = async (token) => {
     throw new Error("The treatment categories or treatment list response was not a list.");
   }
 
+  if (treatments.some((treatment) => !treatment || !Number.isInteger(treatment.id))) {
+    throw new Error("The treatment list contained an item without a valid ID.");
+  }
+
   return { categories, treatments };
 };
 
