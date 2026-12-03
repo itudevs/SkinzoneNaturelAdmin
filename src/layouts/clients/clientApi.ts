@@ -142,6 +142,10 @@ export const getClientForms = async (clientId: number): Promise<ClientFormListDt
     throw new Error("The client forms response was not a list.");
   }
 
+  if (forms.some((form) => !form || !Number.isInteger(form.id))) {
+    throw new Error("The client forms response contained a form without a valid ID.");
+  }
+
   return forms;
 };
 

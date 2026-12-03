@@ -23,6 +23,7 @@ function Profile() {
     surname: "",
     email: "",
     contactNumber: "",
+    role: "",
   });
   const [passwords, setPasswords] = useState({
     newPassword: "",
@@ -32,22 +33,28 @@ function Profile() {
 
   useEffect(() => {
     const loadProfile = async () => {
-      const token = getAuthToken();
-
-      if (!token) {
-        setMessage({ color: "error", text: "You must sign in to view your profile." });
-        return;
-      }
-
       try {
+        const token = await getAuthToken();
+
+        if (!token) {
+          setMessage({ color: "error", text: "You must sign in to view your profile." });
+          return;
+        }
+
         const user = await api.get<LoginUserDto>("/user/user", token);
         setProfile({
           name: user.Name || "",
           surname: user.Surname || "",
           email: user.Email || "",
           contactNumber: user.ContactNumber || "",
+          role: user.Role || "",
         });
       } catch (error) {
+        if (error instanceof Error && error.message === "User is not authenticated") {
+          setMessage({ color: "error", text: "You must sign in to view your profile." });
+          return;
+        }
+
         const text = error instanceof Error ? error.message : "Could not load your profile.";
         setMessage({ color: "error", text });
       }
@@ -149,6 +156,9 @@ function Profile() {
                   onChange={updateProfile("contactNumber")}
                   fullWidth
                 />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <MDInput label="Role" value={profile.role} disabled fullWidth />
               </Grid>
             </Grid>
 
