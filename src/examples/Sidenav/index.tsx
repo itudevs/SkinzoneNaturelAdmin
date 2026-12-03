@@ -14,7 +14,7 @@ Coded by www.creative-tim.com
 * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 */
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 // react-router-dom components
 import { useLocation, NavLink } from "react-router-dom";
@@ -38,6 +38,9 @@ import SidenavCollapse from "examples/Sidenav/SidenavCollapse";
 // Custom styles for the Sidenav
 import SidenavRoot from "examples/Sidenav/SidenavRoot";
 import sidenavLogoLabel from "examples/Sidenav/styles/sidenav";
+import { LoginUserDto } from "Dtos";
+import { api } from "layouts/authentication/apiClient";
+import { getAuthToken } from "layouts/authentication/authService";
 
 // Material Dashboard 2 React context
 import {
@@ -52,6 +55,29 @@ function Sidenav({ color, brand, brandName, routes, ...rest }) {
   const { miniSidenav, transparentSidenav, whiteSidenav, darkMode } = controller;
   const location = useLocation();
   const collapseName = location.pathname.replace("/", "");
+  const [userRole, setUserRole] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadUserRole = async () => {
+      try {
+        const token = await getAuthToken();
+        const user = await api.get<LoginUserDto>("/user/user", token);
+        if (isMounted) {
+          setUserRole(user.Role?.toUpperCase().replace(/^ROLE_/, "") || null);
+        }
+      } catch (error) {
+        console.error("Could not verify the role for navigation", error);
+      }
+    };
+
+    loadUserRole();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   let textColor = "white";
 
@@ -85,7 +111,10 @@ function Sidenav({ color, brand, brandName, routes, ...rest }) {
 
   // Render all the routes from the routes.js (All the visible items on the Sidenav)
   const renderRoutes = routes
-    .filter(({ showInSidenav = true }) => showInSidenav)
+    .filter(
+      ({ showInSidenav = true, requiredRoles = [] }) =>
+        showInSidenav && (!requiredRoles.length || requiredRoles.includes(userRole))
+    )
     .map(({ type, name, icon, title, noCollapse, key, href, route }) => {
       let returnValue;
 

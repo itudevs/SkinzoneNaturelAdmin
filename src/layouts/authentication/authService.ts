@@ -14,3 +14,6 @@ export const getAuthToken = async () => {
 
 export const isAdminRole = (role: string | null | undefined) =>
   role?.toUpperCase().replace(/^ROLE_/, "") === "ADMIN";
+
+export const isUserManagementRole = (role: string | null | undefined) =>
+  ["ADMIN", "SUPER"].includes(role?.toUpperCase().replace(/^ROLE_/, "") || "");

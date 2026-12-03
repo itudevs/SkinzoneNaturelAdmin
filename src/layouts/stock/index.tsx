@@ -162,20 +162,12 @@ function Stock() {
     setForm((current) => ({ ...current, [field]: event.target.value }));
 
   const openAddCategoryDialog = (target) => {
-    if (!isAdmin) {
-      return;
-    }
-
     setCategoryTarget(target);
     setNewCategoryName("");
     setCategoryDialogOpen(true);
   };
 
   const addCategory = async () => {
-    if (!isAdmin) {
-      return;
-    }
-
     const categoryName = newCategoryName.trim();
 
     if (!categoryName) {
@@ -506,14 +498,12 @@ function Stock() {
                           {category}
                         </MenuItem>
                       ))}
-                      {isAdmin && (
-                        <MenuItem value={ADD_CATEGORY}>
-                          <Icon fontSize="small" sx={{ mr: 1 }}>
-                            add
-                          </Icon>
-                          Add category
-                        </MenuItem>
-                      )}
+                      <MenuItem value={ADD_CATEGORY}>
+                        <Icon fontSize="small" sx={{ mr: 1 }}>
+                          add
+                        </Icon>
+                        Add category
+                      </MenuItem>
                     </Select>
                   </FormControl>
                 </MDBox>

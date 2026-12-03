@@ -264,10 +264,6 @@ function Treatments() {
   };
 
   const saveCategory = async () => {
-    if (!isAdmin) {
-      return;
-    }
-
     const categoryName = newCategoryName.trim();
     if (!categoryName) {
       setMessage({ color: "error", text: "Enter a category name." });
@@ -477,7 +473,7 @@ function Treatments() {
                     >
                       {isTreatmentDetailsSelected ? "Back to treatments" : "All categories"}
                     </MDButton>
-                  ) : isAdmin && !showDeactivatedTreatments ? (
+                  ) : !showDeactivatedTreatments ? (
                     <MDButton
                       variant="text"
                       color="primary"

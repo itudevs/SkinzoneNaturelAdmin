@@ -14,6 +14,16 @@ export interface LoginUserDto {
   Role: string;
 }
 
+export interface UserDto {
+  id: number;
+  Email: string;
+  Name: string;
+  Surname: string;
+  ContactNumber: string;
+  Role: string;
+  Active: boolean | null;
+}
+
 export interface SaleListDto {
   fullName: string;
   email: string;

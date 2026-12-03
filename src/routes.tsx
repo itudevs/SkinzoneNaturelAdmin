@@ -49,6 +49,7 @@ import Notifications from "layouts/notifications";
 import Profile from "layouts/profile";
 import SignIn from "layouts/authentication/sign-in";
 import SignUp from "layouts/authentication/sign-up";
+import UserManagement from "layouts/users";
 
 // @mui icons
 import Icon from "@mui/material/Icon";
@@ -136,6 +137,15 @@ const routes = [
     icon: <Icon fontSize="small">person</Icon>,
     route: "/profile",
     component: <Profile />,
+  },
+  {
+    type: "collapse",
+    name: "User Management",
+    key: "users",
+    icon: <Icon fontSize="small">manage_accounts</Icon>,
+    route: "/users",
+    requiredRoles: ["ADMIN", "SUPER"],
+    component: <UserManagement />,
   },
   {
     type: "collapse",
