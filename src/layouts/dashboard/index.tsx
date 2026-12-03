@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import Card from "@mui/material/Card";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -27,83 +27,78 @@ import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
 import { ExpenditureDto } from "layouts/expenditures/expenditureApi";
 
-const treatments = [
-  { name: "Deep Cleansing Facial", category: "Facial", price: 650 },
-  { name: "Body Sculpting", category: "Body", price: 850 },
-  { name: "Skin Renewal Peel", category: "Chemical Peel", price: 750 },
-];
-
-const sales = [
-  {
-    saleId: 1,
-    date: "2026-11-03",
-    items: [{ name: "Deep Cleansing Facial", type: "Treatment", amount: 650, quantity: 1 }],
-  },
-  {
-    saleId: 2,
-    date: "2026-11-05",
-    items: [
-      { name: "Body Sculpting", type: "Treatment", amount: 850, quantity: 1 },
-      { name: "Lamelle Moisturiser", type: "Product", amount: 650, quantity: 1 },
-    ],
-  },
-  {
-    saleId: 3,
-    date: "2026-11-08",
-    items: [{ name: "Skin Renewal Peel", type: "Treatment", amount: 750, quantity: 1 }],
-  },
-  {
-    saleId: 4,
-    date: "2026-11-10",
-    items: [
-      { name: "GENOP Cleanser", type: "Product", amount: 560, quantity: 2 },
-      { name: "Fargon Sunscreen", type: "Product", amount: 450, quantity: 1 },
-    ],
-  },
-  {
-    saleId: 5,
-    date: "2026-11-12",
-    items: [{ name: "Deep Cleansing Facial", type: "Treatment", amount: 650, quantity: 1 }],
-  },
-  {
-    saleId: 6,
-    date: "2026-11-15",
-    items: [
-      { name: "Evolution Serum", type: "Product", amount: 1040, quantity: 2 },
-      { name: "Body Sculpting", type: "Treatment", amount: 850, quantity: 1 },
-    ],
-  },
-];
-
-const expenses = [
-  {
-    expenseId: 1,
-    name: "Stock delivery",
-    quantity: 1,
-    price: 1800,
-    category: "Stock and Inventory",
-    date: "2026-11-01",
-  },
-  {
-    expenseId: 2,
-    name: "Electricity",
-    quantity: 1,
-    price: 950,
-    category: "Rent and Utilities",
-    date: "2026-11-05",
-  },
-  {
-    expenseId: 3,
-    name: "Staff salaries",
-    quantity: 1,
-    price: 12500,
-    category: "Salaries and Wages",
-    date: "2026-11-10",
-  },
-];
-
 const amount = (expense) => expense.quantity * expense.price;
 const MONTH_TREND_LENGTH = 12;
+
+interface DashboardCardsDto {
+  totalSales: number;
+  monthlySales: number;
+  averageDailySales: number;
+  highestTreatmentCategory: {
+    key: string;
+    value: number;
+  };
+  profit: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function parseDashboardCards(value: unknown): DashboardCardsDto {
+  if (!isRecord(value)) {
+    throw new Error("The dashboard card response contained invalid data.");
+  }
+
+  const highestTreatmentCategory = value.highestTreatmentCategory;
+  if (!isRecord(highestTreatmentCategory)) {
+    throw new Error("The dashboard card response contained invalid data.");
+  }
+
+  let category: string;
+  let categorySales: number;
+
+  if (
+    typeof highestTreatmentCategory.key === "string" &&
+    isFiniteNumber(highestTreatmentCategory.value)
+  ) {
+    category = highestTreatmentCategory.key.trim();
+    categorySales = highestTreatmentCategory.value;
+  } else {
+    const categoryEntries = Object.entries(highestTreatmentCategory);
+    if (categoryEntries.length !== 1 || !isFiniteNumber(categoryEntries[0][1])) {
+      throw new Error("The dashboard card response contained invalid data.");
+    }
+
+    category = categoryEntries[0][0]
+      .trim()
+      .replace(/^"(.*)"$/, "$1")
+      .trim();
+    categorySales = categoryEntries[0][1];
+  }
+
+  if (
+    !category ||
+    !isFiniteNumber(value.totalSales) ||
+    !isFiniteNumber(value.monthlySales) ||
+    !isFiniteNumber(value.averageDailySales) ||
+    !isFiniteNumber(value.profit)
+  ) {
+    throw new Error("The dashboard card response contained invalid data.");
+  }
+
+  return {
+    totalSales: value.totalSales,
+    monthlySales: value.monthlySales,
+    averageDailySales: value.averageDailySales,
+    highestTreatmentCategory: { key: category, value: categorySales },
+    profit: value.profit,
+  };
+}
 
 function getPast12Months(today = new Date()) {
   return Array.from({ length: MONTH_TREND_LENGTH }, (_, index) => {
@@ -150,6 +145,9 @@ function getDateBounds(period, customStart = "", customEnd = "") {
 
 function Dashboard() {
   const [period, setPeriod] = useState("This Month");
+  const [dashboardCards, setDashboardCards] = useState<DashboardCardsDto | null>(null);
+  const [isLoadingDashboardCards, setIsLoadingDashboardCards] = useState(true);
+  const [dashboardCardsError, setDashboardCardsError] = useState("");
   const [monthlySalesTrend, setMonthlySalesTrend] = useState<number[] | null>(null);
   const [isLoadingSalesTrend, setIsLoadingSalesTrend] = useState(true);
   const [salesTrendError, setSalesTrendError] = useState("");
@@ -183,6 +181,47 @@ function Dashboard() {
       new Date(`${month}-01T00:00:00`)
     )
   );
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadDashboardCards = async () => {
+      setIsLoadingDashboardCards(true);
+      setDashboardCardsError("");
+      setDashboardCards(null);
+
+      try {
+        const token = await getAuthToken();
+        const query = new URLSearchParams({
+          startDate: bounds.start,
+          endDate: bounds.end,
+        });
+        const response = await api.get<unknown>(`/dashboard/cards?${query.toString()}`, token);
+
+        if (!isMounted) {
+          return;
+        }
+
+        setDashboardCards(parseDashboardCards(response));
+      } catch (error) {
+        if (isMounted) {
+          setDashboardCardsError(
+            error instanceof Error ? error.message : "Could not load dashboard card data."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingDashboardCards(false);
+        }
+      }
+    };
+
+    loadDashboardCards();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [bounds.start, bounds.end]);
 
   useEffect(() => {
     let isMounted = true;
@@ -478,50 +517,6 @@ function Dashboard() {
     };
   }, [bounds.start, bounds.end]);
 
-  const filteredExpenses = useMemo(
-    () => expenses.filter((expense) => expense.date >= bounds.start && expense.date <= bounds.end),
-    [bounds.start, bounds.end]
-  );
-  const totalExpenditure = filteredExpenses.reduce((total, expense) => total + amount(expense), 0);
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const filteredSales = sales.filter(
-    (sale) => sale.date >= bounds.start && sale.date <= bounds.end
-  );
-  const totalSales = filteredSales.reduce(
-    (total, sale) => total + sale.items.reduce((saleTotal, item) => saleTotal + item.amount, 0),
-    0
-  );
-  const currentMonthSales = sales
-    .filter((sale) => sale.date.slice(0, 7) === currentMonth)
-    .reduce(
-      (total, sale) => total + sale.items.reduce((saleTotal, item) => saleTotal + item.amount, 0),
-      0
-    );
-  const salesDays = new Set(filteredSales.map((sale) => sale.date)).size;
-  const averageDailySales = salesDays ? totalSales / salesDays : 0;
-  const profit = totalSales - totalExpenditure;
-
-  const treatmentCategories = ["Facial", "Body", "Chemical Peel", "Other"];
-  const treatmentTotals = treatmentCategories.map((category) => {
-    const treatmentNames = treatments
-      .filter((treatment) => treatment.category === category)
-      .map((treatment) => treatment.name);
-    return {
-      category,
-      total: filteredSales.reduce(
-        (total, sale) =>
-          total +
-          sale.items
-            .filter((item) => item.type === "Treatment" && treatmentNames.includes(item.name))
-            .reduce((itemTotal, item) => itemTotal + item.amount, 0),
-        0
-      ),
-    };
-  });
-  const highestTreatmentCategory = treatmentTotals.reduce(
-    (highest, current) => (current.total > highest.total ? current : highest),
-    { category: "None", total: 0 }
-  );
   return (
     <DashboardLayout>
       <DashboardNavbar />
@@ -585,12 +580,25 @@ function Dashboard() {
         </MDBox>
 
         <Grid container spacing={3}>
+          {dashboardCardsError && (
+            <Grid item xs={12}>
+              <MDAlert color="error" dismissible={false}>
+                {dashboardCardsError}
+              </MDAlert>
+            </Grid>
+          )}
           <Grid item xs={12} sm={6} lg={2.4}>
             <ComplexStatisticsCard
               color="dark"
               icon="point_of_sale"
               title="Total Sales"
-              count={`R${totalSales.toFixed(2)}`}
+              count={
+                isLoadingDashboardCards
+                  ? "Loading..."
+                  : dashboardCards
+                  ? `R${dashboardCards.totalSales.toFixed(2)}`
+                  : "Unavailable"
+              }
               percentage={{ color: "success", amount: "", label: "selected period" }}
             />
           </Grid>
@@ -599,7 +607,13 @@ function Dashboard() {
               color="primary"
               icon="calendar_month"
               title="Monthly Sales"
-              count={`R${currentMonthSales.toFixed(2)}`}
+              count={
+                isLoadingDashboardCards
+                  ? "Loading..."
+                  : dashboardCards
+                  ? `R${dashboardCards.monthlySales.toFixed(2)}`
+                  : "Unavailable"
+              }
               percentage={{ color: "success", amount: "", label: "current month" }}
             />
           </Grid>
@@ -608,7 +622,13 @@ function Dashboard() {
               color="info"
               icon="trending_up"
               title="Average Daily Sales"
-              count={`R${averageDailySales.toFixed(2)}`}
+              count={
+                isLoadingDashboardCards
+                  ? "Loading..."
+                  : dashboardCards
+                  ? `R${dashboardCards.averageDailySales.toFixed(2)}`
+                  : "Unavailable"
+              }
               percentage={{ color: "success", amount: "", label: "per sales day" }}
             />
           </Grid>
@@ -617,10 +637,18 @@ function Dashboard() {
               color="success"
               icon="spa"
               title="Highest Treatment Category"
-              count={highestTreatmentCategory.category}
+              count={
+                isLoadingDashboardCards
+                  ? "Loading..."
+                  : dashboardCards
+                  ? dashboardCards.highestTreatmentCategory.key
+                  : "Unavailable"
+              }
               percentage={{
                 color: "success",
-                amount: `R${highestTreatmentCategory.total.toFixed(2)}`,
+                amount: dashboardCards
+                  ? `R${dashboardCards.highestTreatmentCategory.value.toFixed(2)}`
+                  : "",
                 label: "sales",
               }}
             />
@@ -630,9 +658,15 @@ function Dashboard() {
               color="warning"
               icon="account_balance"
               title="Profit"
-              count={`R${profit.toFixed(2)}`}
+              count={
+                isLoadingDashboardCards
+                  ? "Loading..."
+                  : dashboardCards
+                  ? `R${dashboardCards.profit.toFixed(2)}`
+                  : "Unavailable"
+              }
               percentage={{
-                color: profit >= 0 ? "success" : "error",
+                color: dashboardCards && dashboardCards.profit < 0 ? "error" : "success",
                 amount: "",
                 label: "sales less expenditure",
               }}
