@@ -1,8 +1,9 @@
 // @ts-nocheck
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import Card from "@mui/material/Card";
+import CircularProgress from "@mui/material/CircularProgress";
 import FormControl from "@mui/material/FormControl";
 import Grid from "@mui/material/Grid";
 import InputLabel from "@mui/material/InputLabel";
@@ -11,6 +12,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 
 import MDBox from "components/MDBox";
+import MDAlert from "components/MDAlert";
 import MDInput from "components/MDInput";
 import MDTypography from "components/MDTypography";
 
@@ -21,18 +23,14 @@ import ComplexStatisticsCard from "examples/Cards/StatisticsCards/ComplexStatist
 import ReportsBarChart from "examples/Charts/BarCharts/ReportsBarChart";
 import ReportsLineChart from "examples/Charts/LineCharts/ReportsLineChart";
 import DefaultDoughnutChart from "examples/Charts/DoughnutCharts/DefaultDoughnutChart";
+import { api } from "layouts/authentication/apiClient";
+import { getAuthToken } from "layouts/authentication/authService";
+import { ExpenditureDto } from "layouts/expenditures/expenditureApi";
 
 const treatments = [
   { name: "Deep Cleansing Facial", category: "Facial", price: 650 },
   { name: "Body Sculpting", category: "Body", price: 850 },
   { name: "Skin Renewal Peel", category: "Chemical Peel", price: 750 },
-];
-
-const stockItems = [
-  { name: "Cleanser", amountAvailable: 12, clinicalPrice: 280, category: "GENOP" },
-  { name: "Moisturiser", amountAvailable: 8, clinicalPrice: 650, category: "Lamelle" },
-  { name: "Sunscreen", amountAvailable: 20, clinicalPrice: 450, category: "Fargon" },
-  { name: "Serum", amountAvailable: 15, clinicalPrice: 520, category: "Evolution" },
 ];
 
 const sales = [
@@ -77,20 +75,6 @@ const sales = [
   },
 ];
 
-const monthlySalesHistory = {
-  "2025-12": 4850,
-  "2026-01": 6200,
-  "2026-02": 5750,
-  "2026-03": 7100,
-  "2026-04": 6800,
-  "2026-05": 7450,
-  "2026-06": 8200,
-  "2026-07": 7900,
-  "2026-08": 8750,
-  "2026-09": 9100,
-  "2026-10": 8650,
-};
-
 const expenses = [
   {
     expenseId: 1,
@@ -119,10 +103,15 @@ const expenses = [
 ];
 
 const amount = (expense) => expense.quantity * expense.price;
+const MONTH_TREND_LENGTH = 12;
 
 function getPast12Months(today = new Date()) {
-  return Array.from({ length: 12 }, (_, index) => {
-    const date = new Date(today.getFullYear(), today.getMonth() - (11 - index), 1);
+  return Array.from({ length: MONTH_TREND_LENGTH }, (_, index) => {
+    const date = new Date(
+      today.getFullYear(),
+      today.getMonth() - (MONTH_TREND_LENGTH - 1 - index),
+      1
+    );
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
   });
 }
@@ -161,6 +150,27 @@ function getDateBounds(period, customStart = "", customEnd = "") {
 
 function Dashboard() {
   const [period, setPeriod] = useState("This Month");
+  const [monthlySalesTrend, setMonthlySalesTrend] = useState<number[] | null>(null);
+  const [isLoadingSalesTrend, setIsLoadingSalesTrend] = useState(true);
+  const [salesTrendError, setSalesTrendError] = useState("");
+  const [recentExpenditures, setRecentExpenditures] = useState<ExpenditureDto[]>([]);
+  const [isLoadingRecentExpenditures, setIsLoadingRecentExpenditures] = useState(true);
+  const [recentExpendituresError, setRecentExpendituresError] = useState("");
+  const [treatmentSalesByCategory, setTreatmentSalesByCategory] = useState<
+    Array<{ category: string; total: number }>
+  >([]);
+  const [isLoadingTreatmentSales, setIsLoadingTreatmentSales] = useState(true);
+  const [treatmentSalesError, setTreatmentSalesError] = useState("");
+  const [treatmentSalesCountByCategory, setTreatmentSalesCountByCategory] = useState<
+    Array<{ category: string; count: number }>
+  >([]);
+  const [isLoadingTreatmentSalesCount, setIsLoadingTreatmentSalesCount] = useState(true);
+  const [treatmentSalesCountError, setTreatmentSalesCountError] = useState("");
+  const [productSalesCountByCategory, setProductSalesCountByCategory] = useState<
+    Array<{ category: string; count: number }>
+  >([]);
+  const [isLoadingProductSalesCount, setIsLoadingProductSalesCount] = useState(true);
+  const [productSalesCountError, setProductSalesCountError] = useState("");
   const today = new Date();
   const [customStart, setCustomStart] = useState(
     new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10)
@@ -168,6 +178,305 @@ function Dashboard() {
   const [customEnd, setCustomEnd] = useState(today.toISOString().slice(0, 10));
   const bounds = getDateBounds(period, customStart, customEnd);
   const past12Months = getPast12Months();
+  const monthlyTrendLabels = past12Months.map((month) =>
+    new Intl.DateTimeFormat("en-ZA", { month: "short", year: "numeric" }).format(
+      new Date(`${month}-01T00:00:00`)
+    )
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadMonthlySalesTrend = async () => {
+      try {
+        const token = await getAuthToken();
+        const trend = await api.get<number[] | null | undefined>("/dashboard/sales/trend", token);
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (trend == null || (Array.isArray(trend) && trend.length === 0)) {
+          setMonthlySalesTrend([]);
+          return;
+        }
+
+        if (!Array.isArray(trend) || trend.length !== MONTH_TREND_LENGTH) {
+          throw new Error("The monthly sales trend response must contain 12 monthly values.");
+        }
+
+        if (trend.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
+          throw new Error("The monthly sales trend response contained an invalid value.");
+        }
+
+        setMonthlySalesTrend(trend);
+      } catch (error) {
+        if (isMounted) {
+          setSalesTrendError(
+            error instanceof Error ? error.message : "Could not load monthly sales data."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingSalesTrend(false);
+        }
+      }
+    };
+
+    loadMonthlySalesTrend();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadRecentExpenditures = async () => {
+      try {
+        const token = await getAuthToken();
+        const expenditures = await api.get<ExpenditureDto[] | null | undefined>(
+          "/dashboard/recent/expenditures",
+          token
+        );
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (expenditures == null) {
+          setRecentExpenditures([]);
+          return;
+        }
+
+        if (
+          !Array.isArray(expenditures) ||
+          expenditures.some(
+            (expenditure) =>
+              !expenditure ||
+              !Number.isInteger(expenditure.id) ||
+              typeof expenditure.name !== "string" ||
+              !Number.isFinite(expenditure.quantity) ||
+              !Number.isFinite(expenditure.price) ||
+              typeof expenditure.category !== "string" ||
+              typeof expenditure.date !== "string"
+          )
+        ) {
+          throw new Error("The recent expenditures response contained invalid data.");
+        }
+
+        setRecentExpenditures(expenditures.slice(0, 5));
+      } catch (error) {
+        if (isMounted) {
+          setRecentExpendituresError(
+            error instanceof Error ? error.message : "Could not load recent expenditures."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingRecentExpenditures(false);
+        }
+      }
+    };
+
+    loadRecentExpenditures();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadTreatmentSalesByCategory = async () => {
+      setIsLoadingTreatmentSales(true);
+      setTreatmentSalesError("");
+
+      try {
+        const token = await getAuthToken();
+        const query = new URLSearchParams({
+          startDate: bounds.start,
+          endDate: bounds.end,
+        });
+        const salesByCategory = await api.get<Record<string, number> | null | undefined>(
+          `/dashboard/treatment/sales/per/category?${query.toString()}`,
+          token
+        );
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (salesByCategory == null) {
+          setTreatmentSalesByCategory([]);
+          return;
+        }
+
+        if (
+          typeof salesByCategory !== "object" ||
+          Array.isArray(salesByCategory) ||
+          Object.entries(salesByCategory).some(
+            ([category, total]) =>
+              !category.trim() || typeof total !== "number" || !Number.isFinite(total)
+          )
+        ) {
+          throw new Error("The treatment sales response contained invalid category totals.");
+        }
+
+        setTreatmentSalesByCategory(
+          Object.entries(salesByCategory)
+            .filter(([, total]) => total > 0)
+            .map(([category, total]) => ({ category, total }))
+        );
+      } catch (error) {
+        if (isMounted) {
+          setTreatmentSalesError(
+            error instanceof Error ? error.message : "Could not load treatment sales by category."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingTreatmentSales(false);
+        }
+      }
+    };
+
+    loadTreatmentSalesByCategory();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [bounds.start, bounds.end]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadTreatmentSalesCountByCategory = async () => {
+      setIsLoadingTreatmentSalesCount(true);
+      setTreatmentSalesCountError("");
+
+      try {
+        const token = await getAuthToken();
+        const query = new URLSearchParams({
+          startDate: bounds.start,
+          endDate: bounds.end,
+        });
+        const salesCountByCategory = await api.get<Record<string, number> | null | undefined>(
+          `/dashboard/treatment/sales/number/per/category?${query.toString()}`,
+          token
+        );
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (salesCountByCategory == null) {
+          setTreatmentSalesCountByCategory([]);
+          return;
+        }
+
+        if (
+          typeof salesCountByCategory !== "object" ||
+          Array.isArray(salesCountByCategory) ||
+          Object.entries(salesCountByCategory).some(
+            ([category, count]) => !category.trim() || !Number.isInteger(count) || count < 0
+          )
+        ) {
+          throw new Error("The treatment sales count response contained invalid category totals.");
+        }
+
+        setTreatmentSalesCountByCategory(
+          Object.entries(salesCountByCategory)
+            .filter(([, count]) => count > 0)
+            .map(([category, count]) => ({ category, count }))
+        );
+      } catch (error) {
+        if (isMounted) {
+          setTreatmentSalesCountError(
+            error instanceof Error
+              ? error.message
+              : "Could not load treatment sales counts by category."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingTreatmentSalesCount(false);
+        }
+      }
+    };
+
+    loadTreatmentSalesCountByCategory();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [bounds.start, bounds.end]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadProductSalesCountByCategory = async () => {
+      setIsLoadingProductSalesCount(true);
+      setProductSalesCountError("");
+
+      try {
+        const token = await getAuthToken();
+        const query = new URLSearchParams({
+          startDate: bounds.start,
+          endDate: bounds.end,
+        });
+        const salesCountByCategory = await api.get<Record<string, number> | null | undefined>(
+          `/dashboard/product/sales/number/per/category?${query.toString()}`,
+          token
+        );
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (salesCountByCategory == null) {
+          setProductSalesCountByCategory([]);
+          return;
+        }
+
+        if (
+          typeof salesCountByCategory !== "object" ||
+          Array.isArray(salesCountByCategory) ||
+          Object.entries(salesCountByCategory).some(
+            ([category, count]) => !category.trim() || !Number.isInteger(count) || count < 0
+          )
+        ) {
+          throw new Error("The product sales count response contained invalid category totals.");
+        }
+
+        setProductSalesCountByCategory(
+          Object.entries(salesCountByCategory)
+            .filter(([, count]) => count > 0)
+            .map(([category, count]) => ({ category, count }))
+        );
+      } catch (error) {
+        if (isMounted) {
+          setProductSalesCountError(
+            error instanceof Error
+              ? error.message
+              : "Could not load product sales counts by category."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingProductSalesCount(false);
+        }
+      }
+    };
+
+    loadProductSalesCountByCategory();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [bounds.start, bounds.end]);
 
   const filteredExpenses = useMemo(
     () => expenses.filter((expense) => expense.date >= bounds.start && expense.date <= bounds.end),
@@ -213,22 +522,6 @@ function Dashboard() {
     (highest, current) => (current.total > highest.total ? current : highest),
     { category: "None", total: 0 }
   );
-  const stockCategories = [...new Set(stockItems.map((item) => item.category))];
-  const productSalesTotals = stockCategories.map((category) => ({
-    category,
-    total: filteredSales.reduce(
-      (total, sale) =>
-        total +
-        sale.items
-          .filter(
-            (item) =>
-              item.type === "Product" && item.name.toUpperCase().includes(category.toUpperCase())
-          )
-          .reduce((itemTotal, item) => itemTotal + item.amount, 0),
-      0
-    ),
-  }));
-
   return (
     <DashboardLayout>
       <DashboardNavbar />
@@ -350,52 +643,93 @@ function Dashboard() {
         <MDBox mt={4}>
           <Grid container spacing={3}>
             <Grid item xs={12} lg={8}>
-              <ReportsLineChart
-                color="dark"
-                title="Monthly Sales Trend"
-                description="Sales revenue over the selected reporting period"
-                date={`${bounds.start} to ${bounds.end}`}
-                chart={{
-                  labels: past12Months.map((month) =>
-                    new Intl.DateTimeFormat("en-ZA", { month: "short" }).format(
-                      new Date(`${month}-01T00:00:00`)
-                    )
-                  ),
-                  datasets: {
-                    label: "Sales",
-                    data: past12Months.map((month) => {
-                      const salesForMonth = sales
-                        .filter((sale) => sale.date.slice(0, 7) === month)
-                        .reduce(
-                          (total, sale) =>
-                            total +
-                            sale.items.reduce((saleTotal, item) => saleTotal + item.amount, 0),
-                          0
-                        );
-                      return salesForMonth || monthlySalesHistory[month] || 0;
-                    }),
-                  },
-                }}
-              />
+              {isLoadingSalesTrend ? (
+                <MDBox minHeight="24rem" display="flex" justifyContent="center" alignItems="center">
+                  <CircularProgress color="primary" />
+                </MDBox>
+              ) : salesTrendError ? (
+                <MDAlert color="error" dismissible={false}>
+                  {salesTrendError}
+                </MDAlert>
+              ) : !monthlySalesTrend?.length ? (
+                <MDBox minHeight="24rem" display="flex" justifyContent="center" alignItems="center">
+                  <MDTypography variant="body2" color="text">
+                    No monthly sales data available.
+                  </MDTypography>
+                </MDBox>
+              ) : (
+                <ReportsLineChart
+                  color="dark"
+                  title="Monthly Sales Trend"
+                  description="Sales revenue by month over the past 12 months"
+                  date={`${monthlyTrendLabels[0]} to ${
+                    monthlyTrendLabels[monthlyTrendLabels.length - 1]
+                  }`}
+                  chart={{
+                    labels: monthlyTrendLabels,
+                    datasets: {
+                      label: "Sales",
+                      data: monthlySalesTrend,
+                    },
+                  }}
+                />
+              )}
             </Grid>
             <Grid item xs={12} lg={4}>
-              <DefaultDoughnutChart
-                icon={{ color: "success", component: "spa" }}
-                title="Treatment Sales by Category"
-                description="Selected period treatment distribution"
-                chart={{
-                  labels: treatmentTotals
-                    .filter((item) => item.total > 0)
-                    .map((item) => item.category),
-                  datasets: {
-                    label: "Treatment totals",
-                    data: treatmentTotals
-                      .filter((item) => item.total > 0)
-                      .map((item) => item.total),
-                    backgroundColors: ["primary", "success", "warning", "info", "error", "dark"],
-                  },
-                }}
-              />
+              {isLoadingTreatmentSales ||
+              treatmentSalesError ||
+              !treatmentSalesByCategory.length ? (
+                <Card>
+                  <MDBox p={2} minHeight="19.125rem">
+                    <MDTypography variant="h6">Treatment Sales by Category</MDTypography>
+                    <MDTypography variant="button" color="text">
+                      Sales totals for {bounds.start} to {bounds.end}
+                    </MDTypography>
+                    {isLoadingTreatmentSales ? (
+                      <MDBox
+                        minHeight="15rem"
+                        display="flex"
+                        justifyContent="center"
+                        alignItems="center"
+                      >
+                        <CircularProgress color="primary" />
+                      </MDBox>
+                    ) : treatmentSalesError ? (
+                      <MDBox mt={2}>
+                        <MDAlert color="error" dismissible={false}>
+                          {treatmentSalesError}
+                        </MDAlert>
+                      </MDBox>
+                    ) : (
+                      <MDBox
+                        minHeight="15rem"
+                        display="flex"
+                        justifyContent="center"
+                        alignItems="center"
+                      >
+                        <MDTypography variant="body2" color="text">
+                          No treatment sales found for this period.
+                        </MDTypography>
+                      </MDBox>
+                    )}
+                  </MDBox>
+                </Card>
+              ) : (
+                <DefaultDoughnutChart
+                  icon={{ color: "success", component: "spa" }}
+                  title="Treatment Sales by Category"
+                  description={`Sales totals for ${bounds.start} to ${bounds.end}`}
+                  chart={{
+                    labels: treatmentSalesByCategory.map((item) => item.category),
+                    datasets: {
+                      label: "Treatment sales",
+                      data: treatmentSalesByCategory.map((item) => item.total),
+                      currencySymbol: "R",
+                      backgroundColors: ["primary", "success", "warning", "info", "error", "dark"],
+                    },
+                  }}
+                />
+              )}
             </Grid>
           </Grid>
         </MDBox>
@@ -403,34 +737,114 @@ function Dashboard() {
         <MDBox mt={4}>
           <Grid container spacing={3}>
             <Grid item xs={12} lg={6}>
-              <ReportsBarChart
-                color="info"
-                title="Treatment Category Comparison"
-                description="Compare treatment sales by category"
-                date={period}
-                chart={{
-                  labels: treatmentTotals.map((item) => item.category),
-                  datasets: {
-                    label: "Treatment sales",
-                    data: treatmentTotals.map((item) => item.total),
-                  },
-                }}
-              />
+              {isLoadingTreatmentSalesCount ||
+              treatmentSalesCountError ||
+              !treatmentSalesCountByCategory.length ? (
+                <Card sx={{ height: "100%" }}>
+                  <MDBox p={3}>
+                    <MDTypography variant="h6">Treatment Sales by Category</MDTypography>
+                    <MDTypography variant="button" color="text">
+                      Number of treatments sold from {bounds.start} to {bounds.end}
+                    </MDTypography>
+                    {isLoadingTreatmentSalesCount ? (
+                      <MDBox
+                        minHeight="15rem"
+                        display="flex"
+                        justifyContent="center"
+                        alignItems="center"
+                      >
+                        <CircularProgress color="primary" />
+                      </MDBox>
+                    ) : treatmentSalesCountError ? (
+                      <MDBox mt={2}>
+                        <MDAlert color="error" dismissible={false}>
+                          {treatmentSalesCountError}
+                        </MDAlert>
+                      </MDBox>
+                    ) : (
+                      <MDBox
+                        minHeight="15rem"
+                        display="flex"
+                        justifyContent="center"
+                        alignItems="center"
+                      >
+                        <MDTypography variant="body2" color="text">
+                          No treatment sales found for this period.
+                        </MDTypography>
+                      </MDBox>
+                    )}
+                  </MDBox>
+                </Card>
+              ) : (
+                <ReportsBarChart
+                  color="info"
+                  title="Treatment Sales by Category"
+                  description="Number of treatments sold by category"
+                  date={`${bounds.start} to ${bounds.end}`}
+                  chart={{
+                    labels: treatmentSalesCountByCategory.map((item) => item.category),
+                    datasets: {
+                      label: "Treatments sold",
+                      data: treatmentSalesCountByCategory.map((item) => item.count),
+                    },
+                  }}
+                />
+              )}
             </Grid>
             <Grid item xs={12} lg={6}>
-              <ReportsBarChart
-                color="success"
-                title="Product Sales Comparison"
-                description="Compare product sales by brand"
-                date={period}
-                chart={{
-                  labels: productSalesTotals.map((item) => item.category),
-                  datasets: {
-                    label: "Product sales",
-                    data: productSalesTotals.map((item) => item.total),
-                  },
-                }}
-              />
+              {isLoadingProductSalesCount ||
+              productSalesCountError ||
+              !productSalesCountByCategory.length ? (
+                <Card sx={{ height: "100%" }}>
+                  <MDBox p={3}>
+                    <MDTypography variant="h6">Product Sales by Category</MDTypography>
+                    <MDTypography variant="button" color="text">
+                      Number of products sold from {bounds.start} to {bounds.end}
+                    </MDTypography>
+                    {isLoadingProductSalesCount ? (
+                      <MDBox
+                        minHeight="15rem"
+                        display="flex"
+                        justifyContent="center"
+                        alignItems="center"
+                      >
+                        <CircularProgress color="primary" />
+                      </MDBox>
+                    ) : productSalesCountError ? (
+                      <MDBox mt={2}>
+                        <MDAlert color="error" dismissible={false}>
+                          {productSalesCountError}
+                        </MDAlert>
+                      </MDBox>
+                    ) : (
+                      <MDBox
+                        minHeight="15rem"
+                        display="flex"
+                        justifyContent="center"
+                        alignItems="center"
+                      >
+                        <MDTypography variant="body2" color="text">
+                          No product sales found for this period.
+                        </MDTypography>
+                      </MDBox>
+                    )}
+                  </MDBox>
+                </Card>
+              ) : (
+                <ReportsBarChart
+                  color="success"
+                  title="Product Sales by Category"
+                  description="Number of products sold by category"
+                  date={`${bounds.start} to ${bounds.end}`}
+                  chart={{
+                    labels: productSalesCountByCategory.map((item) => item.category),
+                    datasets: {
+                      label: "Products sold",
+                      data: productSalesCountByCategory.map((item) => item.count),
+                    },
+                  }}
+                />
+              )}
             </Grid>
           </Grid>
         </MDBox>
@@ -442,16 +856,17 @@ function Dashboard() {
                 <MDTypography variant="h6">Recent Expenditure Activity</MDTypography>
                 <Link href="/expenditures">View all expenditures</Link>
               </MDBox>
-              {filteredExpenses
-                .slice(-5)
-                .reverse()
-                .map((expense) => (
-                  <MDBox
-                    key={expense.expenseId}
-                    py={1.5}
-                    display="flex"
-                    justifyContent="space-between"
-                  >
+              {isLoadingRecentExpenditures ? (
+                <MDBox minHeight="8rem" display="flex" justifyContent="center" alignItems="center">
+                  <CircularProgress color="primary" size={28} />
+                </MDBox>
+              ) : recentExpendituresError ? (
+                <MDAlert color="error" dismissible={false}>
+                  {recentExpendituresError}
+                </MDAlert>
+              ) : recentExpenditures.length ? (
+                recentExpenditures.map((expense) => (
+                  <MDBox key={expense.id} py={1.5} display="flex" justifyContent="space-between">
                     <MDBox>
                       <MDTypography variant="button" display="block">
                         {expense.name}
@@ -464,7 +879,12 @@ function Dashboard() {
                       R{amount(expense).toFixed(2)}
                     </MDTypography>
                   </MDBox>
-                ))}
+                ))
+              ) : (
+                <MDTypography variant="body2" color="text">
+                  No recent expenditures found.
+                </MDTypography>
+              )}
             </MDBox>
           </Card>
         </MDBox>

@@ -63,6 +63,18 @@ function configs(labels, datasets, cutout = 60) {
         legend: {
           display: false,
         },
+        ...(datasets.currencySymbol
+          ? {
+              tooltip: {
+                callbacks: {
+                  label: (context) =>
+                    `${context.label}: ${datasets.currencySymbol}${Number(context.parsed).toFixed(
+                      2
+                    )}`,
+                },
+              },
+            }
+          : {}),
       },
       interaction: {
         intersect: false,
