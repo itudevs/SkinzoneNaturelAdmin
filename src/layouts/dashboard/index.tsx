@@ -41,6 +41,14 @@ interface DashboardCardsDto {
   profit: number;
 }
 
+const EMPTY_DASHBOARD_CARDS: DashboardCardsDto = {
+  totalSales: 0,
+  monthlySales: 0,
+  averageDailySales: 0,
+  highestTreatmentCategory: { key: "No data", value: 0 },
+  profit: 0,
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -49,28 +57,74 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function numberOrZero(value: unknown): number {
+  if (value == null) {
+    return 0;
+  }
+  if (!isFiniteNumber(value)) {
+    throw new Error("The dashboard card response contained invalid data.");
+  }
+  return value;
+}
+
 function parseDashboardCards(value: unknown): DashboardCardsDto {
+  if (
+    value == null ||
+    (Array.isArray(value) && value.length === 0) ||
+    (isRecord(value) && Object.keys(value).length === 0)
+  ) {
+    return EMPTY_DASHBOARD_CARDS;
+  }
+
   if (!isRecord(value)) {
     throw new Error("The dashboard card response contained invalid data.");
   }
 
+  const totalSales = numberOrZero(value.totalSales);
+  const monthlySales = numberOrZero(value.monthlySales);
+  const averageDailySales = numberOrZero(value.averageDailySales);
+  const profit = numberOrZero(value.profit);
+
   const highestTreatmentCategory = value.highestTreatmentCategory;
+  if (highestTreatmentCategory == null) {
+    return {
+      totalSales,
+      monthlySales,
+      averageDailySales,
+      highestTreatmentCategory: EMPTY_DASHBOARD_CARDS.highestTreatmentCategory,
+      profit,
+    };
+  }
+
   if (!isRecord(highestTreatmentCategory)) {
     throw new Error("The dashboard card response contained invalid data.");
   }
 
-  let category: string;
-  let categorySales: number;
+  let category = "No data";
+  let categorySales = 0;
 
   if (
     typeof highestTreatmentCategory.key === "string" &&
-    isFiniteNumber(highestTreatmentCategory.value)
+    (highestTreatmentCategory.value == null || isFiniteNumber(highestTreatmentCategory.value))
   ) {
     category = highestTreatmentCategory.key.trim();
-    categorySales = highestTreatmentCategory.value;
+    categorySales = numberOrZero(highestTreatmentCategory.value);
   } else {
     const categoryEntries = Object.entries(highestTreatmentCategory);
-    if (categoryEntries.length !== 1 || !isFiniteNumber(categoryEntries[0][1])) {
+    if (categoryEntries.length === 0) {
+      return {
+        totalSales,
+        monthlySales,
+        averageDailySales,
+        highestTreatmentCategory: EMPTY_DASHBOARD_CARDS.highestTreatmentCategory,
+        profit,
+      };
+    }
+
+    if (
+      categoryEntries.length !== 1 ||
+      (categoryEntries[0][1] != null && !isFiniteNumber(categoryEntries[0][1]))
+    ) {
       throw new Error("The dashboard card response contained invalid data.");
     }
 
@@ -78,25 +132,19 @@ function parseDashboardCards(value: unknown): DashboardCardsDto {
       .trim()
       .replace(/^"(.*)"$/, "$1")
       .trim();
-    categorySales = categoryEntries[0][1];
+    categorySales = numberOrZero(categoryEntries[0][1]);
   }
 
-  if (
-    !category ||
-    !isFiniteNumber(value.totalSales) ||
-    !isFiniteNumber(value.monthlySales) ||
-    !isFiniteNumber(value.averageDailySales) ||
-    !isFiniteNumber(value.profit)
-  ) {
-    throw new Error("The dashboard card response contained invalid data.");
+  if (!category || categorySales === 0) {
+    category = "No data";
   }
 
   return {
-    totalSales: value.totalSales,
-    monthlySales: value.monthlySales,
-    averageDailySales: value.averageDailySales,
+    totalSales,
+    monthlySales,
+    averageDailySales,
     highestTreatmentCategory: { key: category, value: categorySales },
-    profit: value.profit,
+    profit,
   };
 }
 
@@ -111,10 +159,17 @@ function getPast12Months(today = new Date()) {
   });
 }
 
+function formatLocalDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function getDateBounds(period, customStart = "", customEnd = "") {
   const today = new Date();
-  const end = today.toISOString().slice(0, 10);
-  const startDate = new Date(today);
+  const end = formatLocalDate(today);
+  const startDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 
   if (period === "Custom") {
     return { start: customStart, end: customEnd };
@@ -131,8 +186,8 @@ function getDateBounds(period, customStart = "", customEnd = "") {
     startDate.setMonth(today.getMonth() - 1, 1);
     const lastDay = new Date(today.getFullYear(), today.getMonth(), 0);
     return {
-      start: startDate.toISOString().slice(0, 10),
-      end: lastDay.toISOString().slice(0, 10),
+      start: formatLocalDate(startDate),
+      end: formatLocalDate(lastDay),
     };
   } else if (period === "This Quarter") {
     startDate.setMonth(Math.floor(today.getMonth() / 3) * 3, 1);
@@ -140,7 +195,7 @@ function getDateBounds(period, customStart = "", customEnd = "") {
     startDate.setMonth(0, 1);
   }
 
-  return { start: startDate.toISOString().slice(0, 10), end };
+  return { start: formatLocalDate(startDate), end };
 }
 
 function Dashboard() {
@@ -171,9 +226,9 @@ function Dashboard() {
   const [productSalesCountError, setProductSalesCountError] = useState("");
   const today = new Date();
   const [customStart, setCustomStart] = useState(
-    new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10)
+    formatLocalDate(new Date(today.getFullYear(), today.getMonth(), 1))
   );
-  const [customEnd, setCustomEnd] = useState(today.toISOString().slice(0, 10));
+  const [customEnd, setCustomEnd] = useState(formatLocalDate(today));
   const bounds = getDateBounds(period, customStart, customEnd);
   const past12Months = getPast12Months();
   const monthlyTrendLabels = past12Months.map((month) =>
@@ -348,7 +403,10 @@ function Dashboard() {
           return;
         }
 
-        if (salesByCategory == null) {
+        if (
+          salesByCategory == null ||
+          (Array.isArray(salesByCategory) && !salesByCategory.length)
+        ) {
           setTreatmentSalesByCategory([]);
           return;
         }
@@ -358,7 +416,8 @@ function Dashboard() {
           Array.isArray(salesByCategory) ||
           Object.entries(salesByCategory).some(
             ([category, total]) =>
-              !category.trim() || typeof total !== "number" || !Number.isFinite(total)
+              !category.trim() ||
+              (total != null && (typeof total !== "number" || !Number.isFinite(total)))
           )
         ) {
           throw new Error("The treatment sales response contained invalid category totals.");
@@ -366,7 +425,7 @@ function Dashboard() {
 
         setTreatmentSalesByCategory(
           Object.entries(salesByCategory)
-            .filter(([, total]) => total > 0)
+            .filter(([, total]) => typeof total === "number" && total > 0)
             .map(([category, total]) => ({ category, total }))
         );
       } catch (error) {
@@ -579,6 +638,12 @@ function Dashboard() {
           </MDBox>
         </MDBox>
 
+        <MDBox display="flex" justifyContent="flex-end" mb={2}>
+          <MDTypography variant="caption" color="text">
+            Reporting dates: {bounds.start} to {bounds.end}
+          </MDTypography>
+        </MDBox>
+
         <Grid container spacing={3}>
           {dashboardCardsError && (
             <Grid item xs={12}>
@@ -649,7 +714,7 @@ function Dashboard() {
                 amount: dashboardCards
                   ? `R${dashboardCards.highestTreatmentCategory.value.toFixed(2)}`
                   : "",
-                label: "sales",
+                label: `${period} sales`,
               }}
             />
           </Grid>
@@ -668,7 +733,7 @@ function Dashboard() {
               percentage={{
                 color: dashboardCards && dashboardCards.profit < 0 ? "error" : "success",
                 amount: "",
-                label: "sales less expenditure",
+                label: period,
               }}
             />
           </Grid>
@@ -742,7 +807,7 @@ function Dashboard() {
                         alignItems="center"
                       >
                         <MDTypography variant="body2" color="text">
-                          No treatment sales found for this period.
+                          No data
                         </MDTypography>
                       </MDBox>
                     )}
