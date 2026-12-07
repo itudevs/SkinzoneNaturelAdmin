@@ -32,6 +32,14 @@ export interface SaleListDto {
   time: string;
 }
 
+export interface TreatmentSalesByCategoryDto {
+  [category: string]: number;
+}
+
+export interface ProductSalesByCategoryDto {
+  [category: string]: number;
+}
+
 export interface TreatmentCategoryDto {
   treatmentCategory: string;
   numberOfTreatments: number;
