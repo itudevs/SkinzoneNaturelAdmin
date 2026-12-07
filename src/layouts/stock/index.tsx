@@ -25,7 +25,7 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
-import { LoginUserDto } from "Dtos";
+import { LoginUserDto, ProductSalesByCategoryDto } from "Dtos";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken, isAdminRole } from "layouts/authentication/authService";
 
@@ -38,8 +38,17 @@ const formatProductPrice = (price) => {
   const numericPrice = Number(price);
   return Number.isFinite(numericPrice) ? `R${numericPrice.toFixed(2)}` : "N/A";
 };
+const formatRandAmount = (amount) =>
+  `R${amount.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const ADD_CATEGORY = "__add_category";
+
+const formatLocalDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 
 const getStockProducts = async (token) => {
   const products = await api.get("/stock/products", token);
@@ -66,12 +75,14 @@ function Stock() {
   const [isLoadingDeactivatedStock, setIsLoadingDeactivatedStock] = useState(false);
   const [isLoadingStock, setIsLoadingStock] = useState(true);
   const [stockLoadError, setStockLoadError] = useState(false);
+  const [monthlyProductSalesByCategory, setMonthlyProductSalesByCategory] = useState([]);
+  const [isLoadingMonthlyProductSales, setIsLoadingMonthlyProductSales] = useState(true);
+  const [monthlyProductSalesError, setMonthlyProductSalesError] = useState("");
   const [categories, setCategories] = useState([]);
-  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
-  const [categoryTarget, setCategoryTarget] = useState("form");
   const [editingItemId, setEditingItemId] = useState(null);
   const [restockItem, setRestockItem] = useState(null);
   const [restockAmount, setRestockAmount] = useState("");
@@ -114,6 +125,66 @@ function Stock() {
     };
 
     loadStockItems();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadMonthlyProductSales = async () => {
+      try {
+        const token = await getAuthToken();
+        const today = new Date();
+        const query = new URLSearchParams({
+          startDate: formatLocalDate(new Date(today.getFullYear(), today.getMonth(), 1)),
+          endDate: formatLocalDate(today),
+        });
+        const salesByCategory = await api.get<ProductSalesByCategoryDto>(
+          `/stock/sales/category?${query.toString()}`,
+          token
+        );
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (salesByCategory == null) {
+          setMonthlyProductSalesByCategory([]);
+          return;
+        }
+
+        if (
+          typeof salesByCategory !== "object" ||
+          Array.isArray(salesByCategory) ||
+          Object.entries(salesByCategory).some(
+            ([category, total]) => !category.trim() || !Number.isFinite(total)
+          )
+        ) {
+          throw new Error("The product sales response contained invalid category totals.");
+        }
+
+        setMonthlyProductSalesByCategory(
+          Object.entries(salesByCategory)
+            .map(([category, total]) => ({ category, total }))
+            .sort((left, right) => left.category.localeCompare(right.category))
+        );
+      } catch (error) {
+        if (isMounted) {
+          setMonthlyProductSalesError(
+            getErrorMessage(error, "Could not load product sales for this month.")
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingMonthlyProductSales(false);
+        }
+      }
+    };
+
+    loadMonthlyProductSales();
 
     return () => {
       isMounted = false;
@@ -168,10 +239,16 @@ function Stock() {
   const filteredStockItems = stockItems.filter(
     (item) =>
       item &&
-      (categoryFilter === "All" || item.category === categoryFilter) &&
+      item.category === selectedCategory &&
       String(item.name ?? "")
         .toLowerCase()
         .includes(searchTerm.toLowerCase())
+  );
+  const selectedCategoryMonthlySales =
+    monthlyProductSalesByCategory.find((item) => item.category === selectedCategory)?.total ?? 0;
+  const monthlyProductSalesTotal = monthlyProductSalesByCategory.reduce(
+    (total, category) => total + category.total,
+    0
   );
 
   const updateForm = (field) => (event) =>
@@ -187,8 +264,7 @@ function Stock() {
       retailPrice: "",
     });
 
-  const openAddCategoryDialog = (target) => {
-    setCategoryTarget(target);
+  const openAddCategoryDialog = () => {
     setNewCategoryName("");
     setCategoryDialogOpen(true);
   };
@@ -219,11 +295,7 @@ function Stock() {
       }
 
       setCategories((current) => [...current, categoryName]);
-      if (categoryTarget === "filter") {
-        setCategoryFilter(categoryName);
-      } else {
-        setForm((current) => ({ ...current, category: categoryName }));
-      }
+      setForm((current) => ({ ...current, category: categoryName }));
       setCategoryDialogOpen(false);
       setNewCategoryName("");
       setMessage({ color: "success", text: `${categoryName} category added successfully.` });
@@ -466,6 +538,7 @@ function Stock() {
       return;
     }
 
+    setSelectedCategory(null);
     setIsLoadingDeactivatedStock(true);
     try {
       const token = await getAuthToken();
@@ -524,6 +597,37 @@ function Stock() {
           </MDTypography>
         </MDBox>
 
+        <MDBox mb={3}>
+          <Card>
+            <MDBox p={3} display="flex" justifyContent="space-between" alignItems="center">
+              <MDBox>
+                <MDTypography variant="h6">Product Sales This Month</MDTypography>
+                <MDTypography variant="caption" color="text">
+                  Month-to-date sales across all product categories
+                </MDTypography>
+              </MDBox>
+              {isLoadingMonthlyProductSales ? (
+                <CircularProgress color="primary" />
+              ) : monthlyProductSalesError ? (
+                <MDTypography variant="h5" color="error">
+                  Unavailable
+                </MDTypography>
+              ) : (
+                <MDTypography variant="h4" color="primary">
+                  {formatRandAmount(monthlyProductSalesTotal)}
+                </MDTypography>
+              )}
+            </MDBox>
+            {monthlyProductSalesError && (
+              <MDBox px={3} pb={2}>
+                <MDAlert color="error" dismissible={false}>
+                  {monthlyProductSalesError}
+                </MDAlert>
+              </MDBox>
+            )}
+          </Card>
+        </MDBox>
+
         {message && (
           <MDBox mb={3}>
             <MDAlert color={message.color} dismissible onClose={() => setMessage(null)}>
@@ -537,71 +641,53 @@ function Stock() {
             <Card>
               <MDBox p={3}>
                 <MDBox display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <MDTypography variant="h6">Stock Products</MDTypography>
-                  {isAdmin && (
-                    <MDButton
-                      variant="text"
-                      color="primary"
-                      disabled={isLoadingDeactivatedStock}
-                      onClick={toggleDeactivatedStock}
-                    >
-                      {isLoadingDeactivatedStock
-                        ? "Loading..."
-                        : showDeactivatedStock
-                        ? "Hide deactivated"
-                        : "View deactivated"}
-                    </MDButton>
-                  )}
-                </MDBox>
-                <MDBox mb={2}>
-                  <MDInput
-                    label="Search stock item"
-                    value={searchTerm}
-                    onChange={(event) => setSearchTerm(event.target.value)}
-                    fullWidth
-                  />
-                </MDBox>
-                <MDBox mb={3} px={0.5}>
-                  <FormControl fullWidth sx={{ minWidth: 0 }}>
-                    <InputLabel shrink>Filter by category</InputLabel>
-                    <Select
-                      value={categoryFilter}
-                      label="Filter by category"
-                      onChange={(event) => {
-                        if (event.target.value === ADD_CATEGORY) {
-                          openAddCategoryDialog("filter");
-                        } else {
-                          setCategoryFilter(event.target.value);
-                        }
-                      }}
-                      sx={{ minHeight: 56 }}
-                    >
-                      <MenuItem value="All">All categories</MenuItem>
-                      {categories.map((category) => (
-                        <MenuItem value={category} key={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                      <MenuItem value={ADD_CATEGORY}>
-                        <Icon fontSize="small" sx={{ mr: 1 }}>
-                          add
-                        </Icon>
+                  <MDTypography variant="h6">
+                    {showDeactivatedStock
+                      ? "Deactivated Products"
+                      : selectedCategory
+                      ? `${selectedCategory} Products`
+                      : "Product Categories"}
+                  </MDTypography>
+                  <MDBox display="flex" alignItems="center" gap={1}>
+                    {selectedCategory && !showDeactivatedStock ? (
+                      <MDButton
+                        variant="text"
+                        color="primary"
+                        onClick={() => {
+                          setSelectedCategory(null);
+                          setSearchTerm("");
+                        }}
+                      >
+                        All categories
+                      </MDButton>
+                    ) : !showDeactivatedStock ? (
+                      <MDButton
+                        variant="text"
+                        color="primary"
+                        onClick={openAddCategoryDialog}
+                      >
                         Add category
-                      </MenuItem>
-                    </Select>
-                  </FormControl>
+                      </MDButton>
+                    ) : null}
+                    {isAdmin && (
+                      <MDButton
+                        variant="text"
+                        color="primary"
+                        disabled={isLoadingDeactivatedStock}
+                        onClick={toggleDeactivatedStock}
+                      >
+                        {isLoadingDeactivatedStock
+                          ? "Loading..."
+                          : showDeactivatedStock
+                          ? "Hide deactivated"
+                          : "View deactivated"}
+                      </MDButton>
+                    )}
+                  </MDBox>
                 </MDBox>
-                <MDBox mt={1}>
-                  {isLoadingStock ? (
-                    <MDTypography variant="body2" color="text">
-                      Loading stock products...
-                    </MDTypography>
-                  ) : stockLoadError ? (
-                    <MDTypography variant="body2" color="text">
-                      Stock products could not be loaded.
-                    </MDTypography>
-                  ) : filteredStockItems.length ? (
-                    filteredStockItems.map((item) => (
+                {showDeactivatedStock ? (
+                  deactivatedStockItems.length ? (
+                    deactivatedStockItems.map((item) => (
                       <MDBox
                         key={item.id}
                         display="flex"
@@ -615,8 +701,7 @@ function Stock() {
                             {item.name || "Unnamed product"}
                           </MDTypography>
                           <MDTypography variant="caption" color="text">
-                            {item.category || "Uncategorized"} | Received:{" "}
-                            {item.dateReceived || "N/A"} | Available:{" "}
+                            {item.category || "Uncategorized"} | Available:{" "}
                             {item.amountAvailable ?? "N/A"}
                           </MDTypography>
                         </MDBox>
@@ -627,48 +712,57 @@ function Stock() {
                           <IconButton
                             size="small"
                             color="success"
-                            aria-label={`Add stock for ${item.name || "product"}`}
-                            onClick={() => {
-                              setRestockItem(item);
-                              setRestockAmount("");
-                            }}
+                            aria-label={`Restore ${item.name || "product"}`}
+                            onClick={() => activateStockItem(item)}
                           >
-                            <Icon fontSize="small">add</Icon>
-                          </IconButton>
-                          {isAdmin && (
-                            <IconButton
-                              size="small"
-                              color="primary"
-                              aria-label={`Edit ${item.name || "product"}`}
-                              onClick={() => editStockItem(item)}
-                            >
-                              <Icon fontSize="small">edit</Icon>
-                            </IconButton>
-                          )}
-                          <IconButton
-                            size="small"
-                            color="error"
-                            aria-label={`Delete ${item.name || "product"}`}
-                            onClick={() => deleteStockItem(item)}
-                          >
-                            <Icon fontSize="small">delete</Icon>
+                            <Icon fontSize="small">restore</Icon>
                           </IconButton>
                         </MDBox>
                       </MDBox>
                     ))
                   ) : (
                     <MDTypography variant="body2" color="text">
-                      No stock products found.
+                      No deactivated products found.
                     </MDTypography>
-                  )}
-                </MDBox>
-                {isAdmin && showDeactivatedStock && (
-                  <MDBox mt={3}>
-                    <MDTypography variant="h6" mb={1}>
-                      Deactivated Products
-                    </MDTypography>
-                    {deactivatedStockItems.length ? (
-                      deactivatedStockItems.map((item) => (
+                  )
+                ) : isLoadingStock ? (
+                  <MDTypography variant="body2" color="text">
+                    Loading stock products...
+                  </MDTypography>
+                ) : stockLoadError ? (
+                  <MDTypography variant="body2" color="text">
+                    Stock products could not be loaded.
+                  </MDTypography>
+                ) : selectedCategory ? (
+                  <MDBox>
+                    <Card sx={{ mb: 2, boxShadow: "none", bgcolor: "background.default" }}>
+                      <MDBox p={2}>
+                        <MDTypography variant="caption" color="text" display="block">
+                          Total sales for {selectedCategory} this month
+                        </MDTypography>
+                        {isLoadingMonthlyProductSales ? (
+                          <MDTypography variant="h5">Loading...</MDTypography>
+                        ) : monthlyProductSalesError ? (
+                          <MDTypography variant="h5" color="error">
+                            Unavailable
+                          </MDTypography>
+                        ) : (
+                          <MDTypography variant="h5">
+                            {formatRandAmount(selectedCategoryMonthlySales)}
+                          </MDTypography>
+                        )}
+                      </MDBox>
+                    </Card>
+                    <MDBox mb={2}>
+                      <MDInput
+                        label="Search stock item"
+                        value={searchTerm}
+                        onChange={(event) => setSearchTerm(event.target.value)}
+                        fullWidth
+                      />
+                    </MDBox>
+                    {filteredStockItems.length ? (
+                      filteredStockItems.map((item) => (
                         <MDBox
                           key={item.id}
                           display="flex"
@@ -682,7 +776,7 @@ function Stock() {
                               {item.name || "Unnamed product"}
                             </MDTypography>
                             <MDTypography variant="caption" color="text">
-                              {item.category || "Uncategorized"} | Available:{" "}
+                              Received: {item.dateReceived || "N/A"} | Available:{" "}
                               {item.amountAvailable ?? "N/A"}
                             </MDTypography>
                           </MDBox>
@@ -693,20 +787,90 @@ function Stock() {
                             <IconButton
                               size="small"
                               color="success"
-                              aria-label={`Restore ${item.name || "product"}`}
-                              onClick={() => activateStockItem(item)}
+                              aria-label={`Add stock for ${item.name || "product"}`}
+                              onClick={() => {
+                                setRestockItem(item);
+                                setRestockAmount("");
+                              }}
                             >
-                              <Icon fontSize="small">restore</Icon>
+                              <Icon fontSize="small">add</Icon>
+                            </IconButton>
+                            {isAdmin && (
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                aria-label={`Edit ${item.name || "product"}`}
+                                onClick={() => editStockItem(item)}
+                              >
+                                <Icon fontSize="small">edit</Icon>
+                              </IconButton>
+                            )}
+                            <IconButton
+                              size="small"
+                              color="error"
+                              aria-label={`Delete ${item.name || "product"}`}
+                              onClick={() => deleteStockItem(item)}
+                            >
+                              <Icon fontSize="small">delete</Icon>
                             </IconButton>
                           </MDBox>
                         </MDBox>
                       ))
                     ) : (
                       <MDTypography variant="body2" color="text">
-                        No deactivated products found.
+                        No stock products found in this category.
                       </MDTypography>
                     )}
                   </MDBox>
+                ) : categories.length ? (
+                  <Grid container spacing={2}>
+                    {categories.map((category) => {
+                      const productCount = stockItems.filter(
+                        (item) => item && item.category === category
+                      ).length;
+                      const categorySales =
+                        monthlyProductSalesByCategory.find((item) => item.category === category)
+                          ?.total ?? 0;
+
+                      return (
+                        <Grid item xs={12} sm={6} key={category}>
+                          <Card>
+                            <MDBox p={2}>
+                              <MDTypography variant="h6" mb={1}>
+                                {category}
+                              </MDTypography>
+                              <MDTypography variant="body2" color="text" mb={1}>
+                                {productCount} product(s)
+                              </MDTypography>
+                              <MDTypography variant="body2" color="text" mb={2}>
+                                Sales this month:{" "}
+                                {isLoadingMonthlyProductSales
+                                  ? "Loading..."
+                                  : monthlyProductSalesError
+                                  ? "Unavailable"
+                                  : formatRandAmount(categorySales)}
+                              </MDTypography>
+                              <MDButton
+                                variant="gradient"
+                                color="primary"
+                                fullWidth
+                                onClick={() => {
+                                  setSelectedCategory(category);
+                                  setSearchTerm("");
+                                }}
+                              >
+                                View products
+                              </MDButton>
+                            </MDBox>
+                          </Card>
+                        </Grid>
+                      );
+                    })}
+                  </Grid>
+                ) : (
+                  <MDTypography variant="body2" color="text">
+                    No product categories found. Add a category to get started.
+                  </MDTypography>
                 )}
               </MDBox>
             </Card>
@@ -745,7 +909,7 @@ function Stock() {
                         label="Category"
                         onChange={(event) => {
                           if (event.target.value === ADD_CATEGORY) {
-                            openAddCategoryDialog("form");
+                            openAddCategoryDialog();
                           } else {
                             updateForm("category")(event);
                           }

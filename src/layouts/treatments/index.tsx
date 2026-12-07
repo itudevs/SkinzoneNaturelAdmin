@@ -24,11 +24,18 @@ import MDTypography from "components/MDTypography";
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
-import { LoginUserDto } from "Dtos";
+import { LoginUserDto, TreatmentSalesByCategoryDto } from "Dtos";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken, isAdminRole } from "layouts/authentication/authService";
 
 const getErrorMessage = (error, fallback) => (error instanceof Error ? error.message : fallback);
+
+const formatLocalDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 
 const getTreatmentCatalog = async (token) => {
   const [categories, treatments] = await Promise.all([
@@ -71,6 +78,9 @@ function Treatments() {
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedTreatment, setSelectedTreatment] = useState(null);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
+  const [monthlyTreatmentSales, setMonthlyTreatmentSales] = useState(0);
+  const [isLoadingMonthlyTreatmentSales, setIsLoadingMonthlyTreatmentSales] = useState(true);
+  const [monthlyTreatmentSalesError, setMonthlyTreatmentSalesError] = useState("");
   const [isLoadingCategoryTreatments, setIsLoadingCategoryTreatments] = useState(false);
   const [isLoadingTreatmentDetails, setIsLoadingTreatmentDetails] = useState(false);
   const [isSavingTreatment, setIsSavingTreatment] = useState(false);
@@ -86,6 +96,64 @@ function Treatments() {
     retailPrice: "",
   });
   const [message, setMessage] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadMonthlyTreatmentSales = async () => {
+      try {
+        const token = await getAuthToken();
+        const today = new Date();
+        const query = new URLSearchParams({
+          startDate: formatLocalDate(new Date(today.getFullYear(), today.getMonth(), 1)),
+          endDate: formatLocalDate(today),
+        });
+        const salesByCategory = await api.get<TreatmentSalesByCategoryDto>(
+          `/dashboard/treatment/sales/per/category?${query.toString()}`,
+          token
+        );
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (salesByCategory == null) {
+          setMonthlyTreatmentSales(0);
+          return;
+        }
+
+        if (
+          typeof salesByCategory !== "object" ||
+          Array.isArray(salesByCategory) ||
+          Object.entries(salesByCategory).some(
+            ([category, total]) => !category.trim() || !Number.isFinite(total)
+          )
+        ) {
+          throw new Error("The treatment sales response contained invalid category totals.");
+        }
+
+        setMonthlyTreatmentSales(
+          Object.values(salesByCategory).reduce((total, categoryTotal) => total + categoryTotal, 0)
+        );
+      } catch (error) {
+        if (isMounted) {
+          setMonthlyTreatmentSalesError(
+            getErrorMessage(error, "Could not load treatment sales for this month.")
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingMonthlyTreatmentSales(false);
+        }
+      }
+    };
+
+    loadMonthlyTreatmentSales();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -448,6 +516,36 @@ function Treatments() {
             </MDAlert>
           </MDBox>
         )}
+
+        <MDBox mb={3}>
+          <Card>
+            <MDBox p={3} display="flex" justifyContent="space-between" alignItems="center">
+              <MDBox>
+                <MDTypography variant="h6">Treatment Sales This Month</MDTypography>
+                <MDTypography variant="caption" color="text">
+                  Month-to-date total across all treatment categories
+                </MDTypography>
+              </MDBox>
+              <MDTypography variant="h4" color="primary">
+                {isLoadingMonthlyTreatmentSales
+                  ? "Loading..."
+                  : monthlyTreatmentSalesError
+                  ? "Unavailable"
+                  : `R${monthlyTreatmentSales.toLocaleString("en-ZA", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}`}
+              </MDTypography>
+            </MDBox>
+            {monthlyTreatmentSalesError && (
+              <MDBox px={3} pb={2}>
+                <MDAlert color="error" dismissible={false}>
+                  {monthlyTreatmentSalesError}
+                </MDAlert>
+              </MDBox>
+            )}
+          </Card>
+        </MDBox>
 
         <Grid container spacing={3}>
           <Grid item xs={12} lg={7}>
