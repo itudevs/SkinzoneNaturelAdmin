@@ -661,11 +661,7 @@ function Stock() {
                         All categories
                       </MDButton>
                     ) : !showDeactivatedStock ? (
-                      <MDButton
-                        variant="text"
-                        color="primary"
-                        onClick={openAddCategoryDialog}
-                      >
+                      <MDButton variant="text" color="primary" onClick={openAddCategoryDialog}>
                         Add category
                       </MDButton>
                     ) : null}
