@@ -1,15 +1,15 @@
 {
-  "short_name": "Material Dashboard",
-  "name": "Material Dashboard 2 React",
+  "short_name": "Skinzone",
+  "name": "Skinzone Naturel",
   "icons": [
     {
-      "src": "favicon.png",
-      "sizes": "64x64 32x32 24x24 16x16",
+      "src": "skinzone-favicon.png",
+      "sizes": "64x64",
       "type": "image/png"
     }
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#1A73E8",
+  "theme_color": "#8CC63F",
   "background_color": "#ffffff"
 }
