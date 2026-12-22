@@ -17,7 +17,7 @@ Coded by www.creative-tim.com
 import { useState } from "react";
 
 // react-router-dom components
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { login } from "./login";
 
 // @mui material components
@@ -28,6 +28,7 @@ import MDBox from "components/MDBox";
 import MDTypography from "components/MDTypography";
 import MDInput from "components/MDInput";
 import MDButton from "components/MDButton";
+import MDAlert from "components/MDAlert";
 
 // Authentication layout components
 import BasicLayout from "layouts/authentication/components/BasicLayout";
@@ -41,6 +42,10 @@ function Basic() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const location = useLocation();
+  const [passwordResetEmailSent, setPasswordResetEmailSent] = useState(
+    Boolean(location.state?.passwordResetEmailSent)
+  );
   const navigate = useNavigate();
   const handleSetRememberMe = () => setRememberMe(!rememberMe);
   const handleSubmit = async (event) => {
@@ -99,6 +104,17 @@ function Basic() {
         </MDBox>
         <MDBox pt={4} pb={3} px={3}>
           <MDBox component="form" role="form" onSubmit={handleSubmit}>
+            {passwordResetEmailSent && (
+              <MDBox mb={3}>
+                <MDAlert
+                  color="success"
+                  dismissible
+                  onClose={() => setPasswordResetEmailSent(false)}
+                >
+                  Password reset email sent. Check your inbox.
+                </MDAlert>
+              </MDBox>
+            )}
             <MDBox mb={2}>
               <MDInput
                 type="email"
@@ -116,6 +132,17 @@ function Basic() {
                 onChange={(event) => setPassword(event.target.value)}
                 fullWidth
               />
+            </MDBox>
+            <MDBox display="flex" justifyContent="flex-end">
+              <MDTypography
+                component={Link}
+                to="/authentication/reset-password"
+                variant="caption"
+                color="primary"
+                fontWeight="medium"
+              >
+                Forgot password?
+              </MDTypography>
             </MDBox>
             {loginError && (
               <MDTypography variant="caption" color="error">

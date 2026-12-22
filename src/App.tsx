@@ -23,7 +23,6 @@ import { onAuthStateChanged } from "firebase/auth";
 // @mui material components
 import { ThemeProvider } from "@mui/material/styles";
 import CssBaseline from "@mui/material/CssBaseline";
-import Icon from "@mui/material/Icon";
 import CircularProgress from "@mui/material/CircularProgress";
 
 // Material Dashboard 2 React components
@@ -52,7 +51,7 @@ import SignUpConfirmation from "layouts/authentication/sign-up-confirmation";
 import { auth } from "FirebaseLogic/firebase";
 
 // Material Dashboard 2 React contexts
-import { useMaterialUIController, setMiniSidenav, setOpenConfigurator } from "context";
+import { useMaterialUIController, setMiniSidenav } from "context";
 
 // Images
 import brandLight from "assets/images/logos/SkinzoneLight.jpeg";
@@ -64,7 +63,6 @@ export default function App() {
     miniSidenav,
     direction,
     layout,
-    openConfigurator,
     sidenavColor,
     transparentSidenav,
     whiteSidenav,
@@ -161,9 +159,6 @@ export default function App() {
     }
   };
 
-  // Change the openConfigurator state
-  const handleConfiguratorOpen = () => setOpenConfigurator(dispatch, !openConfigurator);
-
   // Setting the dir attribute for the body element
   useEffect(() => {
     document.body.setAttribute("dir", direction);
@@ -194,9 +189,11 @@ export default function App() {
       }
 
       if (route.route) {
-        const isPublicRoute = ["/authentication/sign-in", "/authentication/sign-up"].includes(
-          route.route
-        );
+        const isPublicRoute = [
+          "/authentication/sign-in",
+          "/authentication/sign-up",
+          "/authentication/reset-password",
+        ].includes(route.route);
         const element = isPublicRoute ? route.component : getProtectedElement(route.component);
 
         return <Route exact path={route.route} element={element} key={route.key} />;
@@ -204,30 +201,6 @@ export default function App() {
 
       return null;
     });
-
-  const configsButton = (
-    <MDBox
-      display="flex"
-      justifyContent="center"
-      alignItems="center"
-      width="3.25rem"
-      height="3.25rem"
-      bgColor="white"
-      shadow="sm"
-      borderRadius="50%"
-      position="fixed"
-      right="2rem"
-      bottom="2rem"
-      zIndex={99}
-      color="dark"
-      sx={{ cursor: "pointer" }}
-      onClick={handleConfiguratorOpen}
-    >
-      <Icon fontSize="small" color="inherit">
-        settings
-      </Icon>
-    </MDBox>
-  );
 
   return direction === "rtl" ? (
     <CacheProvider value={rtlCache}>
@@ -243,8 +216,6 @@ export default function App() {
               onMouseEnter={handleOnMouseEnter}
               onMouseLeave={handleOnMouseLeave}
             />
-            <Configurator />
-            {configsButton}
           </>
         )}
         {layout === "vr" && <Configurator />}
@@ -272,8 +243,6 @@ export default function App() {
             onMouseEnter={handleOnMouseEnter}
             onMouseLeave={handleOnMouseLeave}
           />
-          <Configurator />
-          {configsButton}
         </>
       )}
       {layout === "vr" && <Configurator />}

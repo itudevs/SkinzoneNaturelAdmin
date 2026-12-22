@@ -30,6 +30,7 @@ function Profile() {
     confirmPassword: "",
   });
   const [message, setMessage] = useState(null);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -69,7 +70,7 @@ function Profile() {
   const updatePassword = (field) => (event) =>
     setPasswords((current) => ({ ...current, [field]: event.target.value }));
 
-  const saveProfile = (event) => {
+  const saveProfile = async (event) => {
     event.preventDefault();
 
     if (
@@ -91,12 +92,35 @@ function Profile() {
         setMessage({ color: "error", text: "The new password must be at least 8 characters." });
         return;
       }
-      setPasswords({ newPassword: "", confirmPassword: "" });
+
+      setIsUpdatingPassword(true);
+      try {
+        const token = await getAuthToken();
+        const updated = await api.post<boolean, string>(
+          "/user/update/password",
+          passwords.newPassword,
+          token
+        );
+
+        if (!updated) {
+          throw new Error("The password could not be updated.");
+        }
+
+        setPasswords({ newPassword: "", confirmPassword: "" });
+        setMessage({ color: "success", text: "Password updated successfully." });
+      } catch (error) {
+        const text = error instanceof Error ? error.message : "Could not update your password.";
+        setMessage({ color: "error", text });
+      } finally {
+        setIsUpdatingPassword(false);
+      }
+
+      return;
     }
 
     setMessage({ color: "success", text: "Profile details updated successfully." });
   };
-  //TODO:Itu Update password implementation
+
   return (
     <DashboardLayout>
       <DashboardNavbar />
@@ -189,8 +213,13 @@ function Profile() {
             </MDBox>
 
             <MDBox mt={4} display="flex" justifyContent="flex-end">
-              <MDButton type="submit" variant="gradient" color="primary">
-                Save changes
+              <MDButton
+                type="submit"
+                variant="gradient"
+                color="primary"
+                disabled={isUpdatingPassword}
+              >
+                {isUpdatingPassword ? "Updating password..." : "Save changes"}
               </MDButton>
             </MDBox>
           </MDBox>
