@@ -83,9 +83,13 @@ function Stock() {
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
+  const isSavingCategoryRef = useRef(false);
   const [editingItemId, setEditingItemId] = useState(null);
   const [restockItem, setRestockItem] = useState(null);
   const [restockAmount, setRestockAmount] = useState("");
+  const [isSavingStockItem, setIsSavingStockItem] = useState(false);
+  const isSavingStockItemRef = useRef(false);
   const [isAddingStock, setIsAddingStock] = useState(false);
   const isAddingStockRef = useRef(false);
   const [form, setForm] = useState({
@@ -270,6 +274,10 @@ function Stock() {
   };
 
   const addCategory = async () => {
+    if (isSavingCategoryRef.current) {
+      return;
+    }
+
     const categoryName = newCategoryName.trim();
 
     if (!categoryName) {
@@ -286,6 +294,8 @@ function Stock() {
       return;
     }
 
+    isSavingCategoryRef.current = true;
+    setIsSavingCategory(true);
     try {
       const token = await getAuthToken();
       const categoryAdded = await api.post("/stock/add/category", categoryName, token);
@@ -304,11 +314,18 @@ function Stock() {
         color: "error",
         text: getErrorMessage(error, `Could not add ${categoryName}.`),
       });
+    } finally {
+      isSavingCategoryRef.current = false;
+      setIsSavingCategory(false);
     }
   };
 
   const addStockItem = async (event) => {
     event.preventDefault();
+    if (isSavingStockItemRef.current) {
+      return;
+    }
+
     if (editingItemId && !isAdmin) {
       return;
     }
@@ -356,6 +373,8 @@ function Stock() {
 
     let itemCreated = false;
 
+    isSavingStockItemRef.current = true;
+    setIsSavingStockItem(true);
     try {
       const token = await getAuthToken();
 
@@ -393,6 +412,9 @@ function Stock() {
             )}`
           : getErrorMessage(error, "Could not save the stock item."),
       });
+    } finally {
+      isSavingStockItemRef.current = false;
+      setIsSavingStockItem(false);
     }
   };
 
@@ -956,8 +978,24 @@ function Stock() {
                       fullWidth
                     />
                   </MDBox>
-                  <MDButton type="submit" variant="gradient" color="primary" fullWidth>
-                    {editingItemId ? "Update Stock Item" : "Add Stock Item"}
+                  <MDButton
+                    type="submit"
+                    variant="gradient"
+                    color="primary"
+                    fullWidth
+                    disabled={isSavingStockItem}
+                    aria-busy={isSavingStockItem}
+                  >
+                    {isSavingStockItem ? (
+                      <MDBox display="flex" alignItems="center" justifyContent="center" gap={1}>
+                        <CircularProgress size={16} color="inherit" />
+                        {editingItemId ? "Updating..." : "Adding..."}
+                      </MDBox>
+                    ) : editingItemId ? (
+                      "Update Stock Item"
+                    ) : (
+                      "Add Stock Item"
+                    )}
                   </MDButton>
                   {editingItemId && (
                     <MDButton
@@ -988,8 +1026,10 @@ function Stock() {
       <Dialog
         open={categoryDialogOpen}
         onClose={() => {
-          setCategoryDialogOpen(false);
-          setNewCategoryName("");
+          if (!isSavingCategory) {
+            setCategoryDialogOpen(false);
+            setNewCategoryName("");
+          }
         }}
         fullWidth
         maxWidth="xs"
@@ -1008,12 +1048,14 @@ function Stock() {
             }}
             fullWidth
             autoFocus
+            disabled={isSavingCategory}
           />
         </DialogContent>
         <DialogActions>
           <MDButton
             variant="text"
             color="dark"
+            disabled={isSavingCategory}
             onClick={() => {
               setCategoryDialogOpen(false);
               setNewCategoryName("");
@@ -1021,8 +1063,21 @@ function Stock() {
           >
             Cancel
           </MDButton>
-          <MDButton variant="gradient" color="primary" onClick={addCategory}>
-            Add category
+          <MDButton
+            variant="gradient"
+            color="primary"
+            disabled={isSavingCategory}
+            aria-busy={isSavingCategory}
+            onClick={addCategory}
+          >
+            {isSavingCategory ? (
+              <MDBox display="flex" alignItems="center" justifyContent="center" gap={1}>
+                <CircularProgress size={16} color="inherit" />
+                Adding...
+              </MDBox>
+            ) : (
+              "Add category"
+            )}
           </MDButton>
         </DialogActions>
       </Dialog>

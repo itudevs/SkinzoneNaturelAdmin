@@ -6,13 +6,14 @@ interface RequestOptions<TBody = unknown> {
   body?: TBody;
   token?: string | null;
   headers?: Record<string, string>;
+  bodySerializer?: (body: TBody) => BodyInit;
 }
 
 const BASE_URL = (process.env.REACT_APP_API_BASE_URL || "http://localhost:8080").replace(/\/$/, "");
 
 async function request<TResponse, TBody = unknown>(
   endpoint: string,
-  { method, body, token, headers = {} }: RequestOptions<TBody>
+  { method, body, token, headers = {}, bodySerializer }: RequestOptions<TBody>
 ): Promise<TResponse> {
   const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -23,7 +24,12 @@ async function request<TResponse, TBody = unknown>(
       ...authHeaders,
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body:
+      body !== undefined
+        ? bodySerializer
+          ? bodySerializer(body)
+          : JSON.stringify(body)
+        : undefined,
   });
 
   if (!response.ok) {
@@ -45,6 +51,15 @@ export const api = {
 
   post: <TResponse, TBody = unknown>(endpoint: string, body: TBody, token?: string | null) =>
     request<TResponse, TBody>(endpoint, { method: "POST", body, token }),
+
+  postText: <TResponse>(endpoint: string, body: string, token?: string | null) =>
+    request<TResponse, string>(endpoint, {
+      method: "POST",
+      body,
+      token,
+      headers: { "Content-Type": "text/plain" },
+      bodySerializer: (value) => value,
+    }),
 
   put: <TResponse, TBody = unknown>(endpoint: string, body: TBody, token?: string | null) =>
     request<TResponse, TBody>(endpoint, { method: "PUT", body, token }),

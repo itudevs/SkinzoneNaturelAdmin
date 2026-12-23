@@ -17,6 +17,13 @@ import Footer from "examples/Footer";
 import { api } from "layouts/authentication/apiClient";
 import { LoginUserDto } from "Dtos";
 import { getAuthToken } from "layouts/authentication/authService";
+
+interface UpdateUserProfileRequest {
+  name: string;
+  surname: string;
+  contactNumber: string;
+}
+
 function Profile() {
   const [profile, setProfile] = useState({
     name: "",
@@ -30,7 +37,7 @@ function Profile() {
     confirmPassword: "",
   });
   const [message, setMessage] = useState(null);
-  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [isSavingChanges, setIsSavingChanges] = useState(false);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -83,7 +90,8 @@ function Profile() {
       return;
     }
 
-    if (passwords.newPassword || passwords.confirmPassword) {
+    const shouldUpdatePassword = Boolean(passwords.newPassword || passwords.confirmPassword);
+    if (shouldUpdatePassword) {
       if (passwords.newPassword !== passwords.confirmPassword) {
         setMessage({ color: "error", text: "The new password and confirmation do not match." });
         return;
@@ -92,33 +100,57 @@ function Profile() {
         setMessage({ color: "error", text: "The new password must be at least 8 characters." });
         return;
       }
+    }
 
-      setIsUpdatingPassword(true);
-      try {
-        const token = await getAuthToken();
-        const updated = await api.post<boolean, string>(
+    setIsSavingChanges(true);
+    let profileUpdated = false;
+    try {
+      const token = await getAuthToken();
+      const updateRequest: UpdateUserProfileRequest = {
+        name: profile.name.trim(),
+        surname: profile.surname.trim(),
+        contactNumber: profile.contactNumber.trim(),
+      };
+      const profileSaved = await api.post<boolean, UpdateUserProfileRequest>(
+        "/user/update/profile",
+        updateRequest,
+        token
+      );
+
+      if (!profileSaved) {
+        throw new Error("Profile details could not be updated.");
+      }
+      profileUpdated = true;
+
+      if (shouldUpdatePassword) {
+        const passwordSaved = await api.postText<boolean>(
           "/user/update/password",
           passwords.newPassword,
           token
         );
 
-        if (!updated) {
+        if (!passwordSaved) {
           throw new Error("The password could not be updated.");
         }
 
         setPasswords({ newPassword: "", confirmPassword: "" });
-        setMessage({ color: "success", text: "Password updated successfully." });
-      } catch (error) {
-        const text = error instanceof Error ? error.message : "Could not update your password.";
-        setMessage({ color: "error", text });
-      } finally {
-        setIsUpdatingPassword(false);
       }
 
-      return;
+      setMessage({
+        color: "success",
+        text: shouldUpdatePassword
+          ? "Profile details and password updated successfully."
+          : "Profile details updated successfully.",
+      });
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : "Could not save your changes.";
+      const text = profileUpdated
+        ? `Profile details were updated, but the password update failed: ${errorText}`
+        : errorText;
+      setMessage({ color: "error", text });
+    } finally {
+      setIsSavingChanges(false);
     }
-
-    setMessage({ color: "success", text: "Profile details updated successfully." });
   };
 
   return (
@@ -143,7 +175,7 @@ function Profile() {
         )}
 
         <Card>
-          <MDBox component="form" onSubmit={saveProfile} p={3}>
+          <MDBox component="form" onSubmit={saveProfile} autoComplete="off" p={3}>
             <MDTypography variant="h6" mb={3}>
               User Information
             </MDTypography>
@@ -165,13 +197,7 @@ function Profile() {
                 />
               </Grid>
               <Grid item xs={12} md={6}>
-                <MDInput
-                  type="email"
-                  label="Email"
-                  value={profile.email}
-                  onChange={updateProfile("email")}
-                  fullWidth
-                />
+                <MDInput type="email" label="Email" value={profile.email} disabled fullWidth />
               </Grid>
               <Grid item xs={12} md={6}>
                 <MDInput
@@ -193,6 +219,7 @@ function Profile() {
               <Grid container spacing={3}>
                 <Grid item xs={12} md={6}>
                   <MDInput
+                    autoComplete="new-password"
                     type="password"
                     label="New Password"
                     value={passwords.newPassword}
@@ -202,6 +229,7 @@ function Profile() {
                 </Grid>
                 <Grid item xs={12} md={6}>
                   <MDInput
+                    autoComplete="new-password"
                     type="password"
                     label="Confirm Password"
                     value={passwords.confirmPassword}
@@ -213,13 +241,8 @@ function Profile() {
             </MDBox>
 
             <MDBox mt={4} display="flex" justifyContent="flex-end">
-              <MDButton
-                type="submit"
-                variant="gradient"
-                color="primary"
-                disabled={isUpdatingPassword}
-              >
-                {isUpdatingPassword ? "Updating password..." : "Save changes"}
+              <MDButton type="submit" variant="gradient" color="primary" disabled={isSavingChanges}>
+                {isSavingChanges ? "Saving..." : "Save changes"}
               </MDButton>
             </MDBox>
           </MDBox>

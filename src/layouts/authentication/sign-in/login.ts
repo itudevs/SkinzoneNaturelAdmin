@@ -25,6 +25,10 @@ export const login = async (email: string, password: string): Promise<LoginResul
       throw new Error("User not found");
     }
 
+    if (result.user.emailVerified === false) {
+      throw new Error("User not verified");
+    }
+
     return {
       idToken,
       uid: result.user.uid,

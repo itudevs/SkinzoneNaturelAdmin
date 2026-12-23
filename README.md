@@ -11,6 +11,13 @@ npm install
 npm start
 ```
 
+### Firebase configuration
+
+Create a Firebase web app and copy its configuration values from Firebase
+Console > Project settings > Your apps into a `.env` file in the project root.
+Use `.env.example` as the list of required variable names. Do not use the
+placeholder values from that example. Restart `npm start` after changing `.env`.
+
 Run the TypeScript compiler without emitting files:
 
 ```bash

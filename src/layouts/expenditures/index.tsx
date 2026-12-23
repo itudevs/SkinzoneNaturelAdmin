@@ -40,14 +40,21 @@ const categories = [
 const getCategoryLabel = (category) =>
   categories.find((item) => item.value === category)?.label || category;
 
+const formatLocalDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 function Expenditures() {
   const [expenses, setExpenses] = useState([]);
   const [isLoadingExpenses, setIsLoadingExpenses] = useState(true);
   const [isSavingExpense, setIsSavingExpense] = useState(false);
   const [deletingExpenseId, setDeletingExpenseId] = useState(null);
+  const [dateFilter, setDateFilter] = useState(() => formatLocalDate(new Date()));
   const [form, setForm] = useState({
     name: "",
-    quantity: 1,
     price: "",
     category: "",
     date: "",
@@ -90,7 +97,6 @@ function Expenditures() {
 
   const addExpense = async (event) => {
     event.preventDefault();
-    const quantity = Number(form.quantity);
     const price = Number(form.price);
 
     if (!form.name.trim() || !form.category || !form.date || form.price === "") {
@@ -98,8 +104,8 @@ function Expenditures() {
       return;
     }
 
-    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(price) || price < 0) {
-      setMessage({ color: "error", text: "Enter a valid quantity and price." });
+    if (!Number.isFinite(price) || price < 0) {
+      setMessage({ color: "error", text: "Enter a valid price." });
       return;
     }
 
@@ -109,7 +115,7 @@ function Expenditures() {
     try {
       await saveExpenditure({
         name: form.name.trim(),
-        quantity,
+        quantity: 1,
         price,
         category: form.category,
         date: form.date,
@@ -117,7 +123,6 @@ function Expenditures() {
 
       setForm({
         name: "",
-        quantity: 1,
         price: "",
         category: "",
         date: "",
@@ -162,10 +167,15 @@ function Expenditures() {
     }
   };
 
-  const getFilteredExpenses = () =>
-    expenses.filter((expense) => {
-      return categoryFilter === "All" || expense.category === categoryFilter;
-    });
+  const filteredExpenses = expenses.filter(
+    (expense) =>
+      (!dateFilter || expense.date === dateFilter) &&
+      (categoryFilter === "All" || expense.category === categoryFilter)
+  );
+  const filteredTotal = filteredExpenses.reduce(
+    (total, expense) => total + Number(expense.quantity) * Number(expense.price),
+    0
+  );
 
   return (
     <DashboardLayout>
@@ -195,30 +205,60 @@ function Expenditures() {
                 <MDTypography variant="h6" mb={2}>
                   Expenditure List
                 </MDTypography>
-                <MDBox mb={2} px={0.5}>
-                  <FormControl fullWidth>
-                    <InputLabel shrink>Filter by category</InputLabel>
-                    <Select
-                      value={categoryFilter}
-                      label="Filter by category"
-                      onChange={(event) => setCategoryFilter(event.target.value)}
-                      sx={{ minHeight: 56 }}
+                <Grid container spacing={2} mb={1}>
+                  <Grid item xs={12} sm={6}>
+                    <MDInput
+                      type="date"
+                      label="Choose expenditure date"
+                      value={dateFilter}
+                      onChange={(event) => setDateFilter(event.target.value)}
+                      InputLabelProps={{ shrink: true }}
+                      fullWidth
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6}>
+                    <FormControl fullWidth>
+                      <InputLabel shrink>Filter by category</InputLabel>
+                      <Select
+                        value={categoryFilter}
+                        label="Filter by category"
+                        onChange={(event) => setCategoryFilter(event.target.value)}
+                        sx={{ minHeight: 56 }}
+                      >
+                        <MenuItem value="All">All categories</MenuItem>
+                        {categories.map((category) => (
+                          <MenuItem value={category.value} key={category.value}>
+                            {category.label}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                </Grid>
+                {dateFilter && (
+                  <MDBox mb={1}>
+                    <MDButton
+                      type="button"
+                      variant="text"
+                      color="primary"
+                      onClick={() => setDateFilter("")}
                     >
-                      <MenuItem value="All">All categories</MenuItem>
-                      {categories.map((category) => (
-                        <MenuItem value={category.value} key={category.value}>
-                          {category.label}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                </MDBox>
+                      Show all dates
+                    </MDButton>
+                  </MDBox>
+                )}
+                {!isLoadingExpenses && (
+                  <MDTypography variant="caption" color="text" display="block" mb={2}>
+                    {dateFilter ? `Showing ${dateFilter}` : "Showing all dates"} ·{" "}
+                    {filteredExpenses.length} expenditure(s) · Total: R{filteredTotal.toFixed(2)}
+                  </MDTypography>
+                )}
                 {isLoadingExpenses ? (
                   <MDTypography variant="body2" color="text">
                     Loading expenditures...
                   </MDTypography>
-                ) : getFilteredExpenses().length ? (
-                  getFilteredExpenses().map((expense) => (
+                ) : filteredExpenses.length ? (
+                  filteredExpenses.map((expense) => (
                     <MDBox
                       key={expense.id}
                       display="flex"
@@ -254,7 +294,9 @@ function Expenditures() {
                   ))
                 ) : (
                   <MDTypography variant="body2" color="text">
-                    No expenditures found.
+                    {dateFilter
+                      ? "No expenditures found for this date. Select another date or show all dates."
+                      : "No expenditures found."}
                   </MDTypography>
                 )}
               </MDBox>
@@ -273,16 +315,6 @@ function Expenditures() {
                       label="Name"
                       value={form.name}
                       onChange={updateForm("name")}
-                      fullWidth
-                    />
-                  </MDBox>
-                  <MDBox mb={2}>
-                    <MDInput
-                      type="number"
-                      label="Quantity"
-                      value={form.quantity}
-                      onChange={updateForm("quantity")}
-                      inputProps={{ min: 1 }}
                       fullWidth
                     />
                   </MDBox>

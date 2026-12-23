@@ -51,7 +51,19 @@ const getTreatmentCatalog = async (token) => {
     throw new Error("The treatment list contained an item without a valid ID.");
   }
 
-  return { categories, treatments };
+  const detailedTreatments = await getDetailedTreatments(treatments, token);
+  const treatmentCounts = new Map();
+  detailedTreatments.forEach((treatment) => {
+    treatmentCounts.set(treatment.category, (treatmentCounts.get(treatment.category) || 0) + 1);
+  });
+
+  return {
+    categories: categories.map((category) => ({
+      ...category,
+      numberOfTreatments: treatmentCounts.get(category.treatmentCategory) || 0,
+    })),
+    treatments: detailedTreatments,
+  };
 };
 
 const getDetailedTreatments = async (treatments, token) =>
@@ -81,7 +93,6 @@ function Treatments() {
   const [monthlyTreatmentSales, setMonthlyTreatmentSales] = useState(0);
   const [isLoadingMonthlyTreatmentSales, setIsLoadingMonthlyTreatmentSales] = useState(true);
   const [monthlyTreatmentSalesError, setMonthlyTreatmentSalesError] = useState("");
-  const [isLoadingCategoryTreatments, setIsLoadingCategoryTreatments] = useState(false);
   const [isLoadingTreatmentDetails, setIsLoadingTreatmentDetails] = useState(false);
   const [isSavingTreatment, setIsSavingTreatment] = useState(false);
   const [isDeletingTreatment, setIsDeletingTreatment] = useState(false);
@@ -92,7 +103,6 @@ function Treatments() {
   const [form, setForm] = useState({
     name: "",
     category: "",
-    discount: "",
     retailPrice: "",
   });
   const [message, setMessage] = useState(null);
@@ -226,26 +236,12 @@ function Treatments() {
   const updateForm = (field) => (event) =>
     setForm((current) => ({ ...current, [field]: event.target.value }));
 
-  const openCategory = async (categoryName) => {
+  const openCategory = (categoryName) => {
     setSelectedCategory(categoryName);
     setSelectedTreatment(null);
-    setCategoryTreatments([]);
+    setCategoryTreatments(treatments.filter((treatment) => treatment.category === categoryName));
     setSearchTerm("");
-    setIsLoadingCategoryTreatments(true);
     setMessage(null);
-
-    try {
-      const token = await getAuthToken();
-      const details = await getDetailedTreatments(treatments, token);
-      setCategoryTreatments(details.filter((treatment) => treatment.category === categoryName));
-    } catch (error) {
-      setMessage({
-        color: "error",
-        text: getErrorMessage(error, `Could not load treatments in ${categoryName}.`),
-      });
-    } finally {
-      setIsLoadingCategoryTreatments(false);
-    }
   };
 
   const openTreatment = async (treatment) => {
@@ -276,23 +272,16 @@ function Treatments() {
   const saveTreatment = async (event) => {
     event.preventDefault();
 
-    if (!form.name.trim() || !form.category || form.discount === "" || form.retailPrice === "") {
+    if (!form.name.trim() || !form.category || form.retailPrice === "") {
       setMessage({ color: "error", text: "Please complete all treatment details." });
       return;
     }
 
-    const discount = Number(form.discount);
     const retailPrice = Number(form.retailPrice);
-    if (
-      !Number.isFinite(discount) ||
-      discount < 0 ||
-      discount > 100 ||
-      !Number.isFinite(retailPrice) ||
-      retailPrice < 0
-    ) {
+    if (!Number.isFinite(retailPrice) || retailPrice < 0) {
       setMessage({
         color: "error",
-        text: "Enter a discount from 0 to 100 and a valid retail price.",
+        text: "Enter a valid retail price.",
       });
       return;
     }
@@ -306,7 +295,7 @@ function Treatments() {
         name: form.name.trim(),
         category: form.category,
         retailPrice,
-        discount,
+        discount: 0,
         numberOfPeopleTreated: 0,
       };
       const savedTreatment = await api.post("/treatment/add/treatment", treatment, token);
@@ -318,12 +307,8 @@ function Treatments() {
       const updatedTreatments = await refreshCatalog(token);
       setSelectedCategory(form.category);
       setSelectedTreatment(null);
-      setCategoryTreatments(
-        (await getDetailedTreatments(updatedTreatments, token)).filter(
-          (item) => item.category === form.category
-        )
-      );
-      setForm({ name: "", category: "", discount: "", retailPrice: "" });
+      setCategoryTreatments(updatedTreatments.filter((item) => item.category === form.category));
+      setForm({ name: "", category: "", retailPrice: "" });
       setMessage({ color: "success", text: "Treatment saved successfully." });
     } catch (error) {
       setMessage({
@@ -710,11 +695,7 @@ function Treatments() {
                         fullWidth
                       />
                     </MDBox>
-                    {isLoadingCategoryTreatments ? (
-                      <MDTypography variant="body2" color="text">
-                        Loading treatments...
-                      </MDTypography>
-                    ) : visibleTreatments.length ? (
+                    {visibleTreatments.length ? (
                       visibleTreatments.map((treatment) => (
                         <MDBox
                           key={treatment.id}
@@ -832,16 +813,6 @@ function Treatments() {
                       value={form.retailPrice}
                       onChange={updateForm("retailPrice")}
                       inputProps={{ min: 0, step: 0.01 }}
-                      fullWidth
-                    />
-                  </MDBox>
-                  <MDBox mb={3}>
-                    <MDInput
-                      type="number"
-                      label="Discount (%)"
-                      value={form.discount}
-                      onChange={updateForm("discount")}
-                      inputProps={{ min: 0, max: 100, step: 0.01 }}
                       fullWidth
                     />
                   </MDBox>

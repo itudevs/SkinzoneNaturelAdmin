@@ -540,7 +540,7 @@ function Clients() {
                   (transaction) =>
                     !transactionDateFilter || transaction.date === transactionDateFilter
                 )
-                .map((transaction) => {
+                .map((transaction, index) => {
                   const saleLines = [
                     ...(transaction.treatments || []).map((treatment) => ({
                       name: treatment.name,
@@ -555,7 +555,7 @@ function Clients() {
 
                   return (
                     <Card
-                      key={`${transaction.date}-${transaction.time}`}
+                      key={`${transaction.date}-${transaction.time}-${index}`}
                       sx={{ mb: 2, boxShadow: "none" }}
                     >
                       <MDBox

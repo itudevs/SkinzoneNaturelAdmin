@@ -722,7 +722,7 @@ function Dashboard() {
             <ComplexStatisticsCard
               color="warning"
               icon="account_balance"
-              title="Profit"
+              title="Estimated Profit"
               count={
                 isLoadingDashboardCards
                   ? "Loading..."
@@ -760,15 +760,16 @@ function Dashboard() {
                 <ReportsLineChart
                   color="dark"
                   title="Monthly Sales Trend"
-                  description="Sales revenue by month over the past 12 months"
+                  description="Revenue earned per month in South African rand (R)"
                   date={`${monthlyTrendLabels[0]} to ${
                     monthlyTrendLabels[monthlyTrendLabels.length - 1]
                   }`}
                   chart={{
                     labels: monthlyTrendLabels,
                     datasets: {
-                      label: "Sales",
+                      label: "Revenue",
                       data: monthlySalesTrend,
+                      currencySymbol: "R",
                     },
                   }}
                 />

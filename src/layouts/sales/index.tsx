@@ -21,7 +21,7 @@ import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "examples/Navbars/DashboardNavbar";
 import Footer from "examples/Footer";
 import MDPagination from "components/MDPagination";
-import { SaleListDto } from "Dtos";
+import { ProductListDto, SaleDto, SaleListDto } from "Dtos";
 import { api } from "layouts/authentication/apiClient";
 import { getAuthToken } from "layouts/authentication/authService";
 import { createClient, getClientDisplayName, getClients } from "layouts/clients/clientApi";
@@ -34,6 +34,9 @@ const PRODUCT_LIST_ENDPOINT = "/sale/products";
 const SAVE_SALE_ENDPOINT = "/sale/save/sale";
 const SAVE_FORM_ENDPOINT = "/sale/save/form";
 const SALES_PAGE_SIZES = [5, 10, 15, 20, 25];
+
+const getAvailableProductQuantity = (product) =>
+  Number.isInteger(product?.quantity) && product.quantity > 0 ? product.quantity : 0;
 
 const getSalesList = async (token) => {
   const salesList = await api.get<Array<SaleListDto>>(SALES_LIST_ENDPOINT, token);
@@ -51,6 +54,7 @@ function Sales() {
   const [clients, setClients] = useState([]);
   const [isLoadingClients, setIsLoadingClients] = useState(true);
   const [isSavingSale, setIsSavingSale] = useState(false);
+  const [isAddingClient, setIsAddingClient] = useState(false);
   const [consultationClient, setConsultationClient] = useState(null);
   const [sales, setSales] = useState([]);
   const [isLoadingSales, setIsLoadingSales] = useState(true);
@@ -62,7 +66,7 @@ function Sales() {
     clientId: "",
     treatmentIds: [],
     productIds: [],
-    quantity: 1,
+    productQuantities: {},
   });
   const [newClient, setNewClient] = useState({
     name: "",
@@ -115,7 +119,7 @@ function Sales() {
         const [salesList, treatmentList, productList] = await Promise.all([
           getSalesList(token),
           api.get(TREATMENT_LIST_ENDPOINT, token),
-          api.get(PRODUCT_LIST_ENDPOINT, token),
+          api.get<Array<ProductListDto> | null>(PRODUCT_LIST_ENDPOINT, token),
         ]);
         const availableTreatments =
           treatmentList === null || treatmentList === undefined ? [] : treatmentList;
@@ -124,6 +128,16 @@ function Sales() {
 
         if (!Array.isArray(availableTreatments) || !Array.isArray(availableProducts)) {
           throw new Error("The product and treatment responses must be lists.");
+        }
+
+        if (
+          availableProducts.some(
+            (product) => !Number.isInteger(product?.quantity) || product.quantity < 0
+          )
+        ) {
+          throw new Error(
+            "The products response must include a non-negative integer stock quantity for every product."
+          );
         }
 
         if (isMounted) {
@@ -154,10 +168,15 @@ function Sales() {
   const selectedTreatments = treatments.filter((item) => saleForm.treatmentIds.includes(item.id));
   const selectedProducts = products.filter((item) => saleForm.productIds.includes(item.id));
   const selectedItems = [...selectedTreatments, ...selectedProducts];
-  const productQuantity = Number(saleForm.quantity || 0);
+  const selectedProductQuantities = saleForm.productIds.map((productId) =>
+    Number(saleForm.productQuantities[productId] || 0)
+  );
   const total =
     selectedTreatments.reduce((sum, item) => sum + Number(item.price), 0) +
-    selectedProducts.reduce((sum, item) => sum + Number(item.price) * productQuantity, 0);
+    selectedProducts.reduce(
+      (sum, item) => sum + Number(item.price) * Number(saleForm.productQuantities[item.id] || 0),
+      0
+    );
 
   const updateSaleForm = (field) => (event) =>
     setSaleForm((current) => ({ ...current, [field]: event.target.value }));
@@ -238,55 +257,75 @@ function Sales() {
       address: newClient.address.trim(),
     };
 
+    setIsAddingClient(true);
     try {
-      await createClient(clientDto);
-    } catch (error) {
-      setMessage({
-        color: "error",
-        text: error instanceof Error ? error.message : "Could not add the client.",
-      });
-      return;
-    }
-
-    setNewClient({ name: "", surname: "", phone: "", email: "", address: "" });
-    setShowAddClient(false);
-    try {
-      const refreshedClients = await getClients();
-      setClients(refreshedClients);
-      const createdClient = refreshedClients.find(
-        (client) =>
-          client.name.toLowerCase() === clientDto.name.toLowerCase() &&
-          client.surname.toLowerCase() === clientDto.surname.toLowerCase() &&
-          client.phone === clientDto.phone
-      );
-      if (createdClient) {
-        setSaleForm((current) => ({ ...current, clientId: createdClient.id }));
+      try {
+        await createClient(clientDto);
+      } catch (error) {
+        setMessage({
+          color: "error",
+          text: error instanceof Error ? error.message : "Could not add the client.",
+        });
+        return;
       }
-      setMessage({
-        color: createdClient ? "success" : "warning",
-        text: createdClient
-          ? "Client added and selected."
-          : "Client added, but could not find it in the refreshed list.",
-      });
-    } catch (error) {
-      setMessage({
-        color: "warning",
-        text: `Client added, but the client list could not be refreshed: ${
-          error instanceof Error ? error.message : "Unknown error."
-        }`,
-      });
+
+      setNewClient({ name: "", surname: "", phone: "", email: "", address: "" });
+      setShowAddClient(false);
+      try {
+        const refreshedClients = await getClients();
+        setClients(refreshedClients);
+        const createdClient = refreshedClients.find(
+          (client) =>
+            client.name.toLowerCase() === clientDto.name.toLowerCase() &&
+            client.surname.toLowerCase() === clientDto.surname.toLowerCase() &&
+            client.phone === clientDto.phone
+        );
+        if (createdClient) {
+          setSaleForm((current) => ({ ...current, clientId: createdClient.id }));
+        }
+        setMessage({
+          color: createdClient ? "success" : "warning",
+          text: createdClient
+            ? "Client added and selected."
+            : "Client added, but could not find it in the refreshed list.",
+        });
+      } catch (error) {
+        setMessage({
+          color: "warning",
+          text: `Client added, but the client list could not be refreshed: ${
+            error instanceof Error ? error.message : "Unknown error."
+          }`,
+        });
+      }
+    } finally {
+      setIsAddingClient(false);
     }
   };
 
   const saveSale = async (event) => {
     event.preventDefault();
 
-    if (
-      !saleForm.clientId ||
-      !selectedItems.length ||
-      (saleForm.productIds.length > 0 && productQuantity <= 0)
-    ) {
+    if (!saleForm.clientId || !selectedItems.length) {
       setMessage({ color: "error", text: "Complete all sale details before saving." });
+      return;
+    }
+
+    const hasInvalidProductQuantity = saleForm.productIds.some((productId, index) => {
+      const product = products.find((item) => item.id === productId);
+      const quantity = selectedProductQuantities[index];
+      return (
+        !product ||
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        quantity > getAvailableProductQuantity(product)
+      );
+    });
+
+    if (hasInvalidProductQuantity) {
+      setMessage({
+        color: "error",
+        text: "Enter a valid quantity for each selected product without exceeding its available stock.",
+      });
       return;
     }
 
@@ -299,23 +338,20 @@ function Sales() {
     setIsSavingSale(true);
     try {
       const token = await getAuthToken();
-      await api.post(
-        SAVE_SALE_ENDPOINT,
-        {
-          saleTotal: total,
-          products: saleForm.productIds,
-          treatments: saleForm.treatmentIds,
-          productQuantity: saleForm.productIds.length ? productQuantity : 0,
-          client: {
-            name: client.name,
-            surname: client.surname,
-            phone: client.phone,
-            email: client.email,
-            address: client.address,
-          },
+      const saleDto: SaleDto = {
+        saleTotal: total,
+        products: saleForm.productIds,
+        treatments: saleForm.treatmentIds,
+        productQuantity: selectedProductQuantities,
+        client: {
+          name: client.name,
+          surname: client.surname,
+          phone: client.phone,
+          email: client.email,
+          address: client.address,
         },
-        token
-      );
+      };
+      await api.post<void, SaleDto>(SAVE_SALE_ENDPOINT, saleDto, token);
       let salesRefreshError = null;
       try {
         setSales(await getSalesList(token));
@@ -329,7 +365,7 @@ function Sales() {
         clientId: "",
         treatmentIds: [],
         productIds: [],
-        quantity: 1,
+        productQuantities: {},
       });
 
       const pendingForms = (client.consultationForms || []).filter((form) => form.pendingFormDto);
@@ -504,9 +540,10 @@ function Sales() {
                           type="button"
                           variant="gradient"
                           color="primary"
+                          disabled={isAddingClient}
                           onClick={addClient}
                         >
-                          Save client
+                          {isAddingClient ? "Saving..." : "Save client"}
                         </MDButton>
                       </MDBox>
                     </MDBox>
@@ -561,12 +598,22 @@ function Sales() {
                         multiple
                         value={saleForm.productIds}
                         label="Select products"
-                        onChange={(event) =>
-                          setSaleForm((current) => ({
-                            ...current,
-                            productIds: event.target.value,
-                          }))
-                        }
+                        onChange={(event) => {
+                          const productIds = Array.isArray(event.target.value)
+                            ? event.target.value
+                            : [];
+                          setSaleForm((current) => {
+                            const productQuantities = {};
+                            productIds.forEach((productId) => {
+                              const product = products.find((item) => item.id === productId);
+                              const availableQuantity = getAvailableProductQuantity(product);
+                              const quantity = Number(current.productQuantities[productId]) || 1;
+                              productQuantities[productId] = Math.min(quantity, availableQuantity);
+                            });
+
+                            return { ...current, productIds, productQuantities };
+                          });
+                        }}
                         renderValue={(selected) =>
                           products
                             .filter((item) => selected.includes(item.id))
@@ -590,27 +637,61 @@ function Sales() {
                             item.name.toLowerCase().includes(productSearch.toLowerCase())
                           )
                           .map((item) => (
-                            <MenuItem value={item.id} key={item.id}>
-                              {item.name} — R{Number(item.price).toFixed(2)}
+                            <MenuItem
+                              value={item.id}
+                              key={item.id}
+                              disabled={getAvailableProductQuantity(item) === 0}
+                            >
+                              {item.name} — R{Number(item.price).toFixed(2)} (
+                              {getAvailableProductQuantity(item)} available)
                             </MenuItem>
                           ))}
                       </Select>
                     </FormControl>
                   </MDBox>
+                  {selectedProducts.map((product) => {
+                    const availableQuantity = getAvailableProductQuantity(product);
+                    return (
+                      <MDBox key={product.id} mt={2}>
+                        <MDInput
+                          type="number"
+                          label={`${product.name} quantity`}
+                          value={saleForm.productQuantities[product.id] ?? 1}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            const parsedQuantity = Number(value);
+                            const quantity =
+                              value === ""
+                                ? ""
+                                : Number.isFinite(parsedQuantity)
+                                ? Math.min(
+                                    Math.max(Math.floor(parsedQuantity), 1),
+                                    availableQuantity
+                                  )
+                                : "";
+                            setSaleForm((current) => ({
+                              ...current,
+                              productQuantities: {
+                                ...current.productQuantities,
+                                [product.id]: quantity,
+                              },
+                            }));
+                          }}
+                          inputProps={{ min: 1, max: availableQuantity, step: 1 }}
+                          fullWidth
+                        />
+                        <MDTypography variant="caption" color="text">
+                          {availableQuantity} available in stock
+                        </MDTypography>
+                      </MDBox>
+                    );
+                  })}
                   <MDBox mt={2} mb={3}>
-                    <MDInput
-                      type="number"
-                      label="Product quantity"
-                      value={saleForm.quantity}
-                      onChange={updateSaleForm("quantity")}
-                      inputProps={{ min: 1 }}
-                      fullWidth
-                    />
+                    <MDTypography variant="caption" color="text" display="block">
+                      Each selected treatment is counted once. Set a quantity for each product;
+                      quantities cannot exceed available stock.
+                    </MDTypography>
                   </MDBox>
-                  <MDTypography variant="caption" color="text" display="block" mb={2}>
-                    Each selected treatment is counted once; product quantity applies to selected
-                    products.
-                  </MDTypography>
                   <MDTypography variant="button" display="block" mb={2}>
                     Total: R{total.toFixed(2)}
                   </MDTypography>

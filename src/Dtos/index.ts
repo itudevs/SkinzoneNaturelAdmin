@@ -32,6 +32,27 @@ export interface SaleListDto {
   time: string;
 }
 
+export interface ProductListDto {
+  id: number;
+  name: string;
+  price: number;
+  quantity: number;
+}
+
+export interface SaleDto {
+  saleTotal: number;
+  products: number[];
+  treatments: number[];
+  productQuantity: number[];
+  client: {
+    name: string;
+    surname: string;
+    phone: string;
+    email: string;
+    address: string;
+  };
+}
+
 export interface TreatmentSalesByCategoryDto {
   [category: string]: number;
 }

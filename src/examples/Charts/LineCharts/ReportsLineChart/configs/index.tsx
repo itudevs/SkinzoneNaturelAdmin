@@ -15,6 +15,8 @@ Coded by www.creative-tim.com
 */
 
 function configs(labels, datasets) {
+  const currencySymbol = datasets.currencySymbol;
+
   return {
     data: {
       labels,
@@ -41,6 +43,21 @@ function configs(labels, datasets) {
         legend: {
           display: false,
         },
+        ...(currencySymbol
+          ? {
+              tooltip: {
+                callbacks: {
+                  label: (context) =>
+                    `${context.dataset.label}: ${currencySymbol}${Number(
+                      context.parsed.y
+                    ).toLocaleString("en-ZA", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}`,
+                },
+              },
+            }
+          : {}),
       },
       interaction: {
         intersect: false,
@@ -60,6 +77,14 @@ function configs(labels, datasets) {
             display: true,
             color: "#f8f9fa",
             padding: 10,
+            ...(currencySymbol
+              ? {
+                  callback: (value) =>
+                    `${currencySymbol}${Number(value).toLocaleString("en-ZA", {
+                      maximumFractionDigits: 2,
+                    })}`,
+                }
+              : {}),
             font: {
               size: 14,
               weight: 300,
